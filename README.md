@@ -12,6 +12,14 @@ Everything is stored on the phone (IndexedDB). There is no server and no account
 4. **Vul materialen in** – materials per job number, each with an amount in free text ("3", "12 m"). Type to search the list; a name that is not in it yet is added. A line can be booked "Op regie"; on the timesheet it gets "(regie)" after the address, like regie hours. "Kopieer van vorige week" copies the lines without their amounts. "Scan barcode" reads the sticker on a material with the camera and fills in its name.
 5. **Maak document** – an optional remark ("Opmerking") that is printed at the bottom of the timesheet, a preview, then `Urenstaat week [nr] [jaar].pdf`, shared through the Android share sheet or saved. "Kopieer als tekst" copies the same content as tab-separated text, for changes the app cannot make.
 
+### Overzicht per werknummer
+
+From the home screen (once a week is saved): per job, over all saved weeks, the total hours (and the regie part), the days and weeks worked, the hours per week and the materials. Amounts with the same unit are added up ("2 doos" + "1 doos" → "3 doos"); other text is listed as written. "Kopieer als tekst" copies one job, e.g. for an invoice. Newest job first; a search field appears with more than five jobs.
+
+### Public holidays
+
+Dutch public holidays (Nieuwjaarsdag, Goede Vrijdag, Pasen, Koningsdag, Bevrijdingsdag, Hemelvaart, Pinksteren, Kerst) are shown on the week picker and as a label on the day cards. They only label the day: the hour rules are the same as on other days.
+
 ### Hour rules
 
 - Time at a work location counts for that location, and so does the travel **towards** it (everything driven since the previous stay, same day). Travel home does not count.
@@ -26,6 +34,7 @@ Everything is stored on the phone (IndexedDB). There is no server and no account
 - Saturday and Sunday are never filled in automatically. They can be added by hand.
 - Days edited by hand are kept when a file is imported again.
 - All day boundaries use Europe/Amsterdam time, including daylight saving time.
+- Weeks are ISO weeks. Some years have a week 53 (2026: 28 December to 3 January 2027); it is tested in `tests/week.test.ts`.
 
 ### Barcodes
 
@@ -51,6 +60,8 @@ Code layout:
 - `src/lib/hours.ts` – measuring and the 8-hour proposal
 - `src/lib/geo.ts`, `tz.ts`, `week.ts`, `format.ts` – distance, time zone, ISO weeks, Dutch formats
 - `src/lib/pdf.ts` – the PDF
+- `src/lib/holidays.ts` – Dutch public holidays
+- `src/lib/overview.ts` – totals per werknummer
 - `src/lib/db.ts` – IndexedDB, backup and restore
 - `src/lib/barcode.ts`, `scanner.ts`, `src/components/BarcodeScanner.tsx` – matching scanned codes, the camera, the scan screen
 - `src/screens/` – the screens

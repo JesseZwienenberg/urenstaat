@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { takeSharedFile } from './lib/device';
 import { Help, Home, PickWeek, SettingsScreen } from './screens/Home';
 import { LocationForm, Locations, ToolsScreen } from './screens/Locations';
+import { Overview } from './screens/Overview';
 import { WeekFlow } from './screens/WeekFlow';
 import { useStore } from './store';
 
@@ -29,6 +30,8 @@ export function App() {
       return <LocationForm id={screen.id} preset={screen.preset} />;
     case 'tools':
       return <ToolsScreen />;
+    case 'overview':
+      return <Overview />;
     case 'settings':
       return <SettingsScreen />;
     case 'help':

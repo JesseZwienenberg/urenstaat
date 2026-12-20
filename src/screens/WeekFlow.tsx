@@ -11,6 +11,7 @@ import { addressLine, byWerknummer, hasWerknummer, locationLabel, placeName } fr
 import { findByName, normalizeName, searchByName } from '../lib/search';
 import { buildTimesheet, timesheetText } from '../lib/timesheet';
 import { parseTimelineText, sliceTimeline, TimelineParseError } from '../lib/timeline/parser';
+import { holidayName } from '../lib/holidays';
 import { isWeekend, timeOf } from '../lib/tz';
 import { shiftWeek, weekDates, weekId, weekRangeMs } from '../lib/week';
 import { useStore } from '../store';
@@ -305,6 +306,7 @@ function HoursStep({ week }: { week: WeekRecord }) {
               onClick={() => setDay({ date, entries: [], manual: true })}
             >
               + {dayName(date)}
+              {holidayName(date) && <span className="block text-sm font-normal">{holidayName(date)}</span>}
             </Button>
           ))}
         </div>
@@ -420,6 +422,7 @@ function DayCard({
   onReset(): void;
 }) {
   const total = dayTotal(day);
+  const holiday = holidayName(date);
   const edit = (entries: DayRecord['entries']) => onChange({ ...day, entries, manual: true });
   const change = (index: number, update: (entry: HourEntry) => HourEntry) =>
     edit(day.entries.map((e, i) => (i === index ? update(e) : e)));
@@ -441,6 +444,13 @@ function DayCard({
         </h2>
         <span className="text-xl font-bold">{formatHours(total)} uur</span>
       </div>
+      {holiday && (
+        <p className="-mt-2">
+          <span className="inline-block rounded-full bg-amber-100 px-3 py-0.5 text-sm font-semibold text-amber-900">
+            Feestdag: {holiday}
+          </span>
+        </p>
+      )}
       <DayRuler hours={total} norm={norm} />
 
       {day.entries.length === 0 && <p className="text-base text-gray-600">Geen uren.</p>}
