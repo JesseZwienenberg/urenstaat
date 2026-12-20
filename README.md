@@ -40,7 +40,7 @@ Dutch public holidays (Nieuwjaarsdag, Goede Vrijdag, Pasen, Koningsdag, Bevrijdi
 
 - A material can have a barcode (Materialen → Wijzig, or scanned). EAN/UPC, Code 128, Code 39 and QR codes are read.
 - A scanned code is looked up in his own list first, then in the built-in list `src/data/catalog.json`.
-- A code that is not known yet can be linked on the spot: he scans, picks or types the material, and "Toevoegen" stores the code with it. The next scan finds it.
+- A code that is not known yet can be linked on the spot: he scans, picks or types the material, and "Toevoegen" stores the code with it, also when that material is on the werknummer already. The next scan finds it. A material keeps one code: if it has a different one already, the app says so and the code can be replaced under Materialen.
 - **The built-in list is made up**, for testing. Replace it with the workshop's real list (`barcode` and `name` per line); a test checks it for double codes and wrong EAN-13 check digits.
 - Chrome on Android reads barcodes itself. Other browsers use a reader that is part of the app (`barcode-detector`, loaded only when scanning), so nothing is sent anywhere and scanning works offline.
 - The camera needs https (or localhost) and his permission. Without a camera the code can be typed.

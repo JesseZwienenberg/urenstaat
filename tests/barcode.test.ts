@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { barcodeKey, CATALOG, cleanBarcode, ean13CheckDigit, findByBarcode, isEan13, matchBarcode } from '../src/lib/barcode';
+import {
+  barcodeKey,
+  CATALOG,
+  cleanBarcode,
+  codeToLink,
+  ean13CheckDigit,
+  findByBarcode,
+  isEan13,
+  matchBarcode,
+} from '../src/lib/barcode';
 import type { Tool } from '../src/types';
 
 const tools: Tool[] = [
@@ -35,6 +44,20 @@ describe('barcodes', () => {
     const linked = [...tools, { id: 'e', name: 'Eigen naam', description: '', barcode: first.barcode }];
     expect(matchBarcode(linked, first.barcode)).toMatchObject({ kind: 'own', tool: { id: 'e' } });
     expect(matchBarcode(tools, '9999999999999')).toEqual({ kind: 'unknown' });
+  });
+
+  it('decides what Toevoegen does with a scanned code', () => {
+    const appelmoes: Tool = { id: 'f', name: 'Appelmoes', description: '' };
+    const list = [...tools, appelmoes];
+    // A new material, or one without a code yet, gets the code.
+    expect(codeToLink(list, undefined, '8718452123457')).toEqual({ action: 'link', code: '8718452123457' });
+    expect(codeToLink(list, appelmoes, '8718452123457')).toEqual({ action: 'link', code: '8718452123457' });
+    // Nothing scanned, or the code belongs to a material already (this one or another).
+    expect(codeToLink(list, appelmoes, undefined)).toEqual({ action: 'none' });
+    expect(codeToLink(list, tools[0], '8710000000012')).toEqual({ action: 'none' });
+    expect(codeToLink(list, appelmoes, '8710000000012')).toEqual({ action: 'none' });
+    // The material has a different code: that one is kept.
+    expect(codeToLink(list, tools[0], '8718452123457')).toEqual({ action: 'has-other', current: '8710000000012' });
   });
 
   it('has a built-in list without mistakes', () => {

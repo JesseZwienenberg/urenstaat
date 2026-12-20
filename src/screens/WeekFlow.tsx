@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BarcodeScanner } from '../components/BarcodeScanner';
 import { TimesheetPreview } from '../components/TimesheetPreview';
 import { Button, Card, Checkbox, ErrorNotice, Field, Notice, Page, selectClass, useError } from '../components/ui';
-import { findByBarcode, matchBarcode } from '../lib/barcode';
+import { codeToLink, matchBarcode } from '../lib/barcode';
 import { canShareFile, downloadFile, shareFile } from '../lib/device';
 import { dayName, formatDate, formatDayShort, formatHours, formatMinutes } from '../lib/format';
 import { applyProposals, dayTotal, HOUR_STEP, weekTotal, workdaysOf, type UnknownVisit } from '../lib/hours';
@@ -621,8 +621,9 @@ function ToolsStep({ week }: { week: WeekRecord }) {
   const [regie, setRegie] = useState(false);
   const [message, setMessage] = useState('');
   const [scanning, setScanning] = useState(false);
-  // A scanned code that no material in his list has yet. "Toevoegen" links it to the material he adds.
-  const [scanned, setScanned] = useState<{ code: string; known: boolean } | null>(null);
+  // The last scanned code, with the material it was recognized as (own: from his own list).
+  // "Toevoegen" links a code that no material in his list has yet to the material he adds.
+  const [scanned, setScanned] = useState<{ code: string; name?: string; own?: boolean } | null>(null);
   const amountField = useRef<HTMLInputElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
 
@@ -635,14 +636,15 @@ function ToolsStep({ week }: { week: WeekRecord }) {
     setSuggesting(false);
     const match = matchBarcode(tools, code);
     if (match.kind === 'unknown') {
-      setScanned({ code, known: false });
+      setScanned({ code });
       setText('');
       setSuggesting(true);
       nameField.current?.focus();
       return;
     }
-    setScanned(match.kind === 'catalog' ? { code, known: true } : null);
-    setText(match.kind === 'own' ? match.tool.name : match.item.name);
+    const name = match.kind === 'own' ? match.tool.name : match.item.name;
+    setScanned({ code, name, own: match.kind === 'own' });
+    setText(name);
     // The material is filled in; the amount is what he types next.
     amountField.current?.focus();
   }
@@ -674,24 +676,27 @@ function ToolsStep({ week }: { week: WeekRecord }) {
 
   async function add() {
     if (typed === '' || !chosenLocation) return;
-    if (known && has(week.tools, known.id, chosenLocation, onRegie)) {
-      setMessage(
-        onRegie ? 'Dit materiaal staat al op regie bij dit werknummer.' : 'Dit materiaal staat al bij dit werknummer.',
-      );
-      return;
-    }
-    // The scanned code goes with the material, unless that already has a code of its own.
-    const barcode = scanned && !findByBarcode(tools, scanned.code) ? scanned.code : undefined;
+    const link = codeToLink(tools, known, scanned?.code);
+    const already = known !== undefined && has(week.tools, known.id, chosenLocation, onRegie);
+    // The scanned code is stored first, so it is kept also when the material is on this werknummer already.
     let id = known?.id;
     if (!known) {
       id = crypto.randomUUID();
-      await saveTool({ id, name: typed, description: '', ...(barcode ? { barcode } : {}) });
-    } else if (barcode && !known.barcode) {
-      await saveTool({ ...known, barcode });
+      await saveTool({ id, name: typed, description: '', ...(link.action === 'link' ? { barcode: link.code } : {}) });
+    } else if (link.action === 'link') {
+      await saveTool({ ...known, barcode: link.code });
     }
-    if (!id) return;
+    const name = known?.name ?? typed;
+    const notes = [
+      already &&
+        (onRegie ? 'Dit materiaal staat al op regie bij dit werknummer.' : 'Dit materiaal staat al bij dit werknummer.'),
+      already && link.action === 'link' && `De barcode is wel onthouden bij ${name}.`,
+      link.action === 'has-other' &&
+        `${name} heeft al een andere barcode (${link.current}), dus deze is niet onthouden. Vervangen kan bij Materialen.`,
+    ];
     setScanned(null);
-    setMessage('');
+    setMessage(notes.filter(Boolean).join(' '));
+    if (already || !id) return;
     await save([
       ...week.tools,
       {
@@ -743,18 +748,26 @@ function ToolsStep({ week }: { week: WeekRecord }) {
               Scan barcode
             </Button>
             {scanned && (
-              <Notice kind={scanned.known ? 'ok' : 'warning'}>
-                {scanned.known ? (
-                  <>Gescand: barcode <b>{scanned.code}</b>.</>
+              <Notice kind={scanned.name ? 'ok' : 'warning'}>
+                {scanned.name ? (
+                  <>
+                    Herkend: <b>{scanned.name}</b> (barcode {scanned.code}).
+                  </>
                 ) : (
                   <>
                     Barcode <b>{scanned.code}</b> ken ik nog niet. Typ of kies hieronder welk materiaal het is. Bij
                     Toevoegen onthoud ik de barcode erbij.
                   </>
-                )}{' '}
-                <button type="button" className="underline underline-offset-4" onClick={() => setScanned(null)}>
-                  Vergeet barcode
-                </button>
+                )}
+                {/* A code from his own list is linked already; there is nothing to forget. */}
+                {!scanned.own && (
+                  <>
+                    {' '}
+                    <button type="button" className="underline underline-offset-4" onClick={() => setScanned(null)}>
+                      Vergeet barcode
+                    </button>
+                  </>
+                )}
               </Notice>
             )}
             <Field
@@ -765,6 +778,8 @@ function ToolsStep({ week }: { week: WeekRecord }) {
               onChange={(e) => {
                 setText(e.target.value);
                 setSuggesting(true);
+                // He types another material than the one that was recognized: the notice no longer applies.
+                if (scanned?.own) setScanned(null);
               }}
               autoComplete="off"
             />
