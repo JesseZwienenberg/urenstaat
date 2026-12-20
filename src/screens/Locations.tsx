@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { BarcodeScanner } from '../components/BarcodeScanner';
 import { Button, Card, Checkbox, ErrorNotice, Field, Notice, Page, useError } from '../components/ui';
+import { barcodeKey, cleanBarcode, findByBarcode, matchBarcode } from '../lib/barcode';
 import { currentPosition, searchAddress, type AddressResult } from '../lib/device';
 import { byWerknummer, locationLabel } from '../lib/location';
 import { findByName, searchByName } from '../lib/search';
@@ -254,8 +256,17 @@ export function ToolsScreen() {
   const [editing, setEditing] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [barcode, setBarcode] = useState('');
+  const [scanning, setScanning] = useState(false);
   const [error, setError] = useError();
-  const found = useMemo(() => searchByName(tools, query), [tools, query]);
+  // A code typed in the search box finds its material too.
+  const found = useMemo(() => {
+    const byName = searchByName(tools, query);
+    const key = barcodeKey(query);
+    if (key.length < 3) return byName;
+    const byCode = tools.filter((t) => t.barcode && barcodeKey(t.barcode).includes(key) && !byName.includes(t));
+    return [...byName, ...byCode];
+  }, [tools, query]);
   const shown = found.slice(0, LIST_LIMIT);
 
   function start(id: string | null) {
@@ -264,7 +275,21 @@ export function ToolsScreen() {
     // A new material starts with what was typed in the search box, unless that is already in the list.
     setName(tool?.name ?? (findByName(tools, query) ? '' : query.trim()));
     setDescription(tool?.description ?? '');
+    setBarcode(tool?.barcode ?? '');
     setError('');
+  }
+
+  function onScan(code: string) {
+    setScanning(false);
+    setError('');
+    if (editing) return setBarcode(code);
+    // Scanned from the list: open the material with this code, or start a new one for it.
+    const match = matchBarcode(tools, code);
+    if (match.kind === 'own') return start(match.tool.id);
+    setEditing('new');
+    setName(match.kind === 'catalog' && !findByName(tools, match.item.name) ? match.item.name : '');
+    setDescription('');
+    setBarcode(code);
   }
 
   async function save() {
@@ -273,18 +298,42 @@ export function ToolsScreen() {
     const id = editing && editing !== 'new' ? editing : crypto.randomUUID();
     const same = findByName(tools, trimmed);
     if (same && same.id !== id) return setError(`“${same.name}” staat al in je lijst.`);
-    await saveTool({ id, name: trimmed, description: description.trim() });
+    const code = cleanBarcode(barcode);
+    const sameCode = findByBarcode(tools, code);
+    if (sameCode && sameCode.id !== id) return setError(`Deze barcode hoort al bij “${sameCode.name}”.`);
+    await saveTool({ id, name: trimmed, description: description.trim(), ...(code ? { barcode: code } : {}) });
     setEditing(null);
   }
 
   return (
-    <Page title="Materialen" footer={editing ? undefined : <Button onClick={() => start(null)}>+ Nieuw materiaal</Button>}>
+    <Page
+      title="Materialen"
+      footer={
+        editing ? undefined : (
+          <div className="grid grid-cols-2 gap-3">
+            <Button variant="secondary" onClick={() => setScanning(true)}>
+              Scan barcode
+            </Button>
+            <Button onClick={() => start(null)}>+ Nieuw</Button>
+          </div>
+        )
+      }
+    >
       {editing && (
         // Keyed, so switching to another material focuses (and scrolls to) the name field again.
         <Card key={editing} className="space-y-4">
           <ErrorNotice error={error} />
           <Field label="Naam" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           <Field label="Omschrijving (hoeft niet)" value={description} onChange={(e) => setDescription(e.target.value)} />
+          <Field
+            label="Barcode (hoeft niet)"
+            value={barcode}
+            onChange={(e) => setBarcode(e.target.value)}
+            autoComplete="off"
+          />
+          <Button variant="secondary" onClick={() => setScanning(true)}>
+            Scan barcode
+          </Button>
           <div className="grid grid-cols-2 gap-3">
             <Button variant="secondary" onClick={() => setEditing(null)}>
               Annuleer
@@ -298,7 +347,7 @@ export function ToolsScreen() {
       {(tools.length > 10 || query !== '') && (
         <Field
           label="Zoek materiaal"
-          placeholder="Typ een deel van de naam…"
+          placeholder="Typ een deel van de naam of barcode…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           autoComplete="off"
@@ -314,6 +363,7 @@ export function ToolsScreen() {
           <div>
             <p className="text-lg font-bold">{tool.name}</p>
             {tool.description && <p className="text-base text-gray-700">{tool.description}</p>}
+            {tool.barcode && <p className="text-sm text-gray-600">Barcode {tool.barcode}</p>}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <Button variant="secondary" onClick={() => start(tool.id)}>
@@ -335,6 +385,7 @@ export function ToolsScreen() {
           Nog {found.length - shown.length} meer. Typ in het zoekvak om ze te vinden.
         </p>
       )}
+      {scanning && <BarcodeScanner onScan={onScan} onClose={() => setScanning(false)} />}
     </Page>
   );
 }

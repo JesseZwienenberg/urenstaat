@@ -1,5 +1,5 @@
 /** Shared building blocks: large touch targets, large text. */
-import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
 import { useStore } from '../store';
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
@@ -90,7 +90,7 @@ export function Field({
   label,
   hint,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
+}: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string; ref?: Ref<HTMLInputElement> }) {
   return (
     <label className="block">
       <span className="mb-1 block text-base font-semibold text-gray-800">{label}</span>
