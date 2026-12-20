@@ -27,6 +27,8 @@ export interface Timesheet {
   lines: string[];
   hours: Table;
   tools: Table;
+  /** Heading and text of the remark at the bottom; the text is empty when there is none. */
+  note: { title: string; text: string };
 }
 
 /** The address column: the address, or the name when the address is empty. */
@@ -60,7 +62,8 @@ export function buildTimesheet({ week, settings, locations, tools }: TimesheetIn
         toolById.get(usage.toolId)!.name,
         usage.amount?.trim() ?? '',
         location?.werknummer.trim() ?? '',
-        addressOf(location),
+        // Same marking as regie hours. At an always-regie location everything is regie already.
+        usage.regie && !location?.regie ? `${addressOf(location)} (regie)`.trim() : addressOf(location),
       ];
     });
 
@@ -77,7 +80,17 @@ export function buildTimesheet({ week, settings, locations, tools }: TimesheetIn
       rows: toolRows,
       empty: 'Geen materialen ingevuld',
     },
+    note: { title: 'Opmerking', text: noteText(week.note) },
   };
+}
+
+/** The remark as it is printed: no empty lines around it, no spaces at the end of a line. */
+export function noteText(note: string | undefined): string {
+  return (note ?? '')
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .join('\n')
+    .trim();
 }
 
 /**
@@ -86,5 +99,6 @@ export function buildTimesheet({ week, settings, locations, tools }: TimesheetIn
  */
 export function timesheetText(sheet: Timesheet): string {
   const table = (t: Table) => [t.title, t.head.join('\t'), ...(t.rows.length > 0 ? t.rows : [[t.empty]]).map((r) => r.join('\t'))];
-  return [sheet.title, ...sheet.lines, '', ...table(sheet.hours), '', ...table(sheet.tools), ''].join('\n');
+  const note = sheet.note.text ? [sheet.note.title, sheet.note.text, ''] : [];
+  return [sheet.title, ...sheet.lines, '', ...table(sheet.hours), '', ...table(sheet.tools), '', ...note].join('\n');
 }

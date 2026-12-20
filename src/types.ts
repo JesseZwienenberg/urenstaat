@@ -107,6 +107,8 @@ export interface ToolUsage {
   locationId: string;
   /** Free text, e.g. "3" or "12 m". Missing in data saved before amounts existed. */
   amount?: string;
+  /** Booked on regie: on the timesheet the row gets "(regie)" after the address. */
+  regie?: boolean;
   /** Optional: yyyy-MM-dd dates within the week. */
   dates: string[];
 }
@@ -122,6 +124,8 @@ export interface WeekRecord {
   importedAt: number | null;
   days: Record<string, DayRecord>;
   tools: ToolUsage[];
+  /** Free text printed at the bottom of the timesheet. Missing in data saved before notes existed. */
+  note?: string;
   updatedAt: number;
 }
 

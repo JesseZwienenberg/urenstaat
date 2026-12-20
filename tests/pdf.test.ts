@@ -91,7 +91,12 @@ describe('timesheet content', () => {
           entries: [{ locationId: 'R', hours: 9.5, measuredMinutes: 560, regieHours: 1 }],
         },
       },
-      tools: [{ id: 'u1', toolId: 't1', locationId: 'C', amount: ' 12 m ', dates: [] }],
+      tools: [
+        { id: 'u1', toolId: 't1', locationId: 'C', amount: ' 12 m ', dates: [] },
+        { id: 'u2', toolId: 't1', locationId: 'C', amount: '4 m', regie: true, dates: [] },
+        { id: 'u3', toolId: 't1', locationId: 'R', regie: true, dates: [] },
+      ],
+      note: '\n Woensdag eerder weg.  \nTandarts.\n',
     },
     settings,
     locations: places,
@@ -108,7 +113,24 @@ describe('timesheet content', () => {
   });
   it('uses the name when there is no address, and shows the amount', () => {
     expect(sheet.tools.head).toEqual(['Materiaal', 'Hoeveelheid', 'Werknummer', 'Adres']);
-    expect(sheet.tools.rows).toEqual([['Plint', '12 m', '2026-020', 'Schuur Bakker']]);
+    expect(sheet.tools.rows[0]).toEqual(['Plint', '12 m', '2026-020', 'Schuur Bakker']);
+  });
+  it('marks materials booked on regie, except at an always-regie location', () => {
+    expect(sheet.tools.rows.slice(1)).toEqual([
+      ['Plint', '4 m', '2026-020', 'Schuur Bakker (regie)'],
+      ['Plint', '', '2026-021', 'Laan 1'],
+    ]);
+  });
+  it('puts the remark at the bottom, and leaves it out when empty', () => {
+    expect(sheet.note).toEqual({ title: 'Opmerking', text: 'Woensdag eerder weg.\nTandarts.' });
+    expect(timesheetText(sheet).endsWith('\nOpmerking\nWoensdag eerder weg.\nTandarts.\n')).toBe(true);
+    const empty = buildTimesheet({ week: { ...emptyWeek(2026, 47, '2026-W47'), note: '  \n ' }, settings, locations: places, tools: [] });
+    expect(empty.note.text).toBe('');
+    expect(timesheetText(empty)).not.toContain('Opmerking');
+  });
+  it('continues a long remark on the next page', () => {
+    const week = { ...emptyWeek(2026, 47, '2026-W47'), note: Array(80).fill('Een regel van de opmerking.').join('\n') };
+    expect(buildPdf({ week, settings, locations: places, tools: [] }).getNumberOfPages()).toBe(2);
   });
   it('copies as tab-separated text', () => {
     const text = timesheetText(sheet);

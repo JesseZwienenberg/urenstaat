@@ -9,8 +9,8 @@ Everything is stored on the phone (IndexedDB). There is no server and no account
 1. **Kies week** – defaults to the current ISO week.
 2. **Importeer Tijdlijn** – pick the exported JSON file, or share it into the app from Android. Only the selected week is used; importing the same file again changes nothing.
 3. **Controleer uren** – each workday gets a proposal of 8 in half-hour steps, split over the locations visited.
-4. **Vul materialen in** – materials per job number, each with an amount in free text ("3", "12 m"). Type to search the list; a name that is not in it yet is added. "Kopieer van vorige week" copies the lines without their amounts.
-5. **Maak document** – a preview, then `Urenstaat week [nr] [jaar].pdf`, shared through the Android share sheet or saved. "Kopieer als tekst" copies the same content as tab-separated text, for changes the app cannot make.
+4. **Vul materialen in** – materials per job number, each with an amount in free text ("3", "12 m"). Type to search the list; a name that is not in it yet is added. A line can be booked "Op regie"; on the timesheet it gets "(regie)" after the address, like regie hours. "Kopieer van vorige week" copies the lines without their amounts.
+5. **Maak document** – an optional remark ("Opmerking") that is printed at the bottom of the timesheet, a preview, then `Urenstaat week [nr] [jaar].pdf`, shared through the Android share sheet or saved. "Kopieer als tekst" copies the same content as tab-separated text, for changes the app cannot make.
 
 ### Hour rules
 

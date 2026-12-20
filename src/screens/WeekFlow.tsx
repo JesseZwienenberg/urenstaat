@@ -1,7 +1,7 @@
 /** Steps 2–5 of the weekly flow: import, check hours, tools, document. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TimesheetPreview } from '../components/TimesheetPreview';
-import { Button, Card, ErrorNotice, Field, Notice, Page, selectClass, useError } from '../components/ui';
+import { Button, Card, Checkbox, ErrorNotice, Field, Notice, Page, selectClass, useError } from '../components/ui';
 import { canShareFile, downloadFile, shareFile } from '../lib/device';
 import { dayName, formatDate, formatDayShort, formatHours, formatMinutes } from '../lib/format';
 import { applyProposals, dayTotal, HOUR_STEP, weekTotal, workdaysOf, type UnknownVisit } from '../lib/hours';
@@ -606,6 +606,7 @@ function ToolsStep({ week }: { week: WeekRecord }) {
   const [suggesting, setSuggesting] = useState(false);
   const [amount, setAmount] = useState('');
   const [locationId, setLocationId] = useState('');
+  const [regie, setRegie] = useState(false);
   const [message, setMessage] = useState('');
 
   const toolById = new Map(tools.map((t) => [t.id, t]));
@@ -629,13 +630,19 @@ function ToolsStep({ week }: { week: WeekRecord }) {
   const previous = weeks[weekId(shiftWeek(week, -1))];
   const usages = week.tools.filter((u) => toolById.has(u.toolId));
   const save = (list: ToolUsage[]) => saveWeek({ ...week, tools: list });
-  const has = (list: ToolUsage[], tool: string, location: string) =>
-    list.some((u) => u.toolId === tool && u.locationId === location);
+  // The same material can be on a werknummer twice: once normal and once on regie.
+  const has = (list: ToolUsage[], tool: string, location: string, onRegie: boolean) =>
+    list.some((u) => u.toolId === tool && u.locationId === location && Boolean(u.regie) === onRegie);
+  // At an always-regie location everything is regie already, so there is nothing to choose.
+  const alwaysRegie = (id: string) => Boolean(locationById.get(id)?.regie);
+  const onRegie = regie && !alwaysRegie(chosenLocation);
 
   async function add() {
     if (typed === '' || !chosenLocation) return;
-    if (known && has(week.tools, known.id, chosenLocation)) {
-      setMessage('Dit materiaal staat al bij dit werknummer.');
+    if (known && has(week.tools, known.id, chosenLocation, onRegie)) {
+      setMessage(
+        onRegie ? 'Dit materiaal staat al op regie bij dit werknummer.' : 'Dit materiaal staat al bij dit werknummer.',
+      );
       return;
     }
     let id = known?.id;
@@ -646,18 +653,32 @@ function ToolsStep({ week }: { week: WeekRecord }) {
     setMessage('');
     await save([
       ...week.tools,
-      { id: crypto.randomUUID(), toolId: id, locationId: chosenLocation, amount: amount.trim(), dates: [] },
+      {
+        id: crypto.randomUUID(),
+        toolId: id,
+        locationId: chosenLocation,
+        amount: amount.trim(),
+        ...(onRegie ? { regie: true } : {}),
+        dates: [],
+      },
     ]);
     setText('');
     setAmount('');
+    setRegie(false);
     setSuggesting(false);
   }
 
   async function copyPrevious() {
     if (!previous) return;
     const copies = previous.tools
-      .filter((u) => toolById.has(u.toolId) && !has(week.tools, u.toolId, u.locationId))
-      .map((u) => ({ id: crypto.randomUUID(), toolId: u.toolId, locationId: u.locationId, dates: [] }));
+      .filter((u) => toolById.has(u.toolId) && !has(week.tools, u.toolId, u.locationId, Boolean(u.regie)))
+      .map((u) => ({
+        id: crypto.randomUUID(),
+        toolId: u.toolId,
+        locationId: u.locationId,
+        ...(u.regie ? { regie: true } : {}),
+        dates: [],
+      }));
     setMessage(
       copies.length === 0 ? 'Niets nieuws om te kopiëren.' : `${copies.length} regel(s) gekopieerd van vorige week.`,
     );
@@ -732,6 +753,13 @@ function ToolsStep({ week }: { week: WeekRecord }) {
                 ))}
               </select>
             </label>
+            {alwaysRegie(chosenLocation) ? (
+              <p className="text-base text-gray-700">
+                <b className="text-emerald-800">Regie:</b> dit werknummer is altijd regie.
+              </p>
+            ) : (
+              <Checkbox label="Op regie" checked={regie} onChange={setRegie} />
+            )}
             <Button onClick={add} disabled={typed === '' || !chosenLocation}>
               Toevoegen
             </Button>
@@ -752,7 +780,10 @@ function ToolsStep({ week }: { week: WeekRecord }) {
               <li key={usage.id} className="flex items-start gap-2 p-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-lg font-bold">{toolById.get(usage.toolId)?.name}</p>
-                  <p className="text-sm text-gray-600">{locationLabel(locationById.get(usage.locationId))}</p>
+                  <p className="text-sm text-gray-600">
+                    {alwaysRegie(usage.locationId) && <b className="text-emerald-800">Regie · </b>}
+                    {locationLabel(locationById.get(usage.locationId))}
+                  </p>
                   <label className="mt-2 flex items-center gap-2 text-sm text-gray-700">
                     Hoeveelheid
                     <input
@@ -765,6 +796,25 @@ function ToolsStep({ week }: { week: WeekRecord }) {
                       className="min-h-11 w-36 rounded-lg border border-gray-300 bg-gray-50 px-2 text-base focus:border-emerald-700 focus:outline-none"
                     />
                   </label>
+                  {!alwaysRegie(usage.locationId) && (
+                    <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-2 text-base text-gray-800">
+                      <input
+                        type="checkbox"
+                        className="h-6 w-6 shrink-0 accent-emerald-700"
+                        checked={Boolean(usage.regie)}
+                        onChange={(e) =>
+                          save(
+                            week.tools.map((u) => {
+                              if (u.id !== usage.id) return u;
+                              const { regie: _old, ...rest } = u;
+                              return e.target.checked ? { ...rest, regie: true } : rest;
+                            }),
+                          )
+                        }
+                      />
+                      Op regie
+                    </label>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -786,10 +836,12 @@ function ToolsStep({ week }: { week: WeekRecord }) {
 /* ---------------------------------------------------------------- Step 5 */
 
 function DocumentStep({ week }: { week: WeekRecord }) {
-  const { settings, locations, tools, go, home } = useStore();
+  const { settings, locations, tools, saveWeek, go, home } = useStore();
   const [error, setError] = useError();
   const [done, setDone] = useState('');
   const [manualCopy, setManualCopy] = useState(false);
+  // Typed text is kept here, so the cursor never jumps while the week is being saved.
+  const [note, setNote] = useState(week.note ?? '');
   const sheet = useMemo(() => buildTimesheet({ week, settings, locations, tools }), [week, settings, locations, tools]);
 
   const locationById = new Map(locations.map((l) => [l.id, l]));
@@ -913,6 +965,22 @@ function DocumentStep({ week }: { week: WeekRecord }) {
           ))}
         </Notice>
       )}
+
+      <label className="block">
+        <span className="mb-1 block text-base font-semibold text-gray-800">Opmerking (hoeft niet)</span>
+        <textarea
+          rows={3}
+          value={note}
+          onChange={(e) => {
+            setNote(e.target.value);
+            const { note: _old, ...rest } = week;
+            saveWeek(e.target.value.trim() === '' ? rest : { ...rest, note: e.target.value });
+          }}
+          placeholder="Bijvoorbeeld: woensdag eerder weg, tandarts"
+          className="w-full rounded-xl border-2 border-gray-300 bg-white p-3 text-lg focus:border-emerald-700 focus:outline-none"
+        />
+        <span className="mt-1 block text-sm text-gray-600">Komt onderaan de urenstaat te staan.</span>
+      </label>
 
       <h2 className="pt-2 text-xl font-bold">Voorbeeld</h2>
       <TimesheetPreview sheet={sheet} />
