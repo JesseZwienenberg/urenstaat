@@ -17,6 +17,7 @@ export type Screen =
   | { name: 'locations' }
   | { name: 'location'; id?: string; preset?: { lat: number; lng: number; name?: string; address?: string } }
   | { name: 'tools' }
+  | { name: 'overview' }
   | { name: 'settings' }
   | { name: 'help' };
 

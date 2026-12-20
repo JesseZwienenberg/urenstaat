@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Button, Card, Field, Notice, Page } from '../components/ui';
 import { makeBackup, parseBackup } from '../lib/db';
 import { canShareFile, downloadFile, shareFile } from '../lib/device';
-import { formatDate, formatHours } from '../lib/format';
+import { formatDate, formatDayShort, formatHours } from '../lib/format';
+import { holidayName } from '../lib/holidays';
 import { emptyWeek, weekTotal } from '../lib/hours';
 import { todayKey } from '../lib/tz';
 import { isoWeekOf, shiftWeek, weekDates, weekId, type IsoWeek } from '../lib/week';
@@ -38,6 +39,12 @@ export function Home() {
         </Button>
       </div>
 
+      {saved.length > 0 && (
+        <Button variant="secondary" className="text-base" onClick={() => go({ name: 'overview' })}>
+          Overzicht per werknummer
+        </Button>
+      )}
+
       <h2 className="pt-2 text-xl font-bold">Opgeslagen weken</h2>
       {saved.length === 0 && <p className="text-gray-600">Nog geen weken opgeslagen.</p>}
       {saved.map((week) => {
@@ -70,6 +77,7 @@ export function PickWeek() {
   const { weeks, saveWeek, go } = useStore();
   const [week, setWeek] = useState<IsoWeek>(() => isoWeekOf(todayKey()));
   const dates = weekDates(week);
+  const holidays = dates.filter((d) => holidayName(d));
   const id = weekId(week);
   const exists = id in weeks;
 
@@ -87,8 +95,14 @@ export function PickWeek() {
       <Card className="text-center">
         <p className="text-4xl font-bold">Week {week.isoWeek}</p>
         <p className="mt-1 text-lg text-gray-700">
-          ma {formatDate(dates[0])} t/m zo {formatDate(dates[6])}
+          <span className="whitespace-nowrap">ma {formatDate(dates[0])}</span> t/m{' '}
+          <span className="whitespace-nowrap">zo {formatDate(dates[6])}</span>
         </p>
+        {holidays.length > 0 && (
+          <p className="mt-1 text-base font-semibold text-amber-900">
+            {holidays.map((d) => `${formatDayShort(d)} ${holidayName(d)}`).join(' · ')}
+          </p>
+        )}
         <div className="mt-4 grid grid-cols-2 gap-3">
           <Button variant="secondary" onClick={() => setWeek(shiftWeek(week, -1))}>
             ‹ Week eerder
