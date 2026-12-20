@@ -14,6 +14,12 @@ export function TimesheetPreview({ sheet }: { sheet: Timesheet }) {
       </div>
       <PreviewTable table={sheet.hours} alignLast="right" noWrap={[0, 1, 3]} />
       <PreviewTable table={sheet.tools} noWrap={[2]} />
+      {sheet.note.text && (
+        <div>
+          <p className="mb-1 text-base font-bold">{sheet.note.title}</p>
+          <p className="text-[12px] leading-snug break-words whitespace-pre-wrap">{sheet.note.text}</p>
+        </div>
+      )}
     </div>
   );
 }

@@ -78,5 +78,35 @@ export function buildPdf(input: PdfInput): jsPDF {
     columnStyles: { 0: { cellWidth: 52 }, 1: { cellWidth: 30 }, 2: { cellWidth: 32 } },
   });
 
+  // Remark, when there is one: plain text under the tables, wrapped to the page width.
+  if (sheet.note.text) {
+    const LINE = 5;
+    const BOTTOM = 297 - MARGIN;
+    const afterTools = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    const lines: string[] = doc.splitTextToSize(sheet.note.text, 210 - 2 * MARGIN);
+    let noteY = afterTools + 12;
+    // Keep the heading together with at least the first two lines.
+    if (noteY + 6 + Math.min(lines.length, 2) * LINE > BOTTOM) {
+      doc.addPage();
+      noteY = 20;
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.text(sheet.note.title, MARGIN, noteY);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    noteY += 7;
+    for (const line of lines) {
+      if (noteY > BOTTOM) {
+        doc.addPage();
+        noteY = 20;
+      }
+      doc.text(line, MARGIN, noteY);
+      noteY += LINE;
+    }
+  }
+
   return doc;
 }
