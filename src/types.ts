@@ -60,6 +60,8 @@ export interface Tool {
   id: string;
   name: string;
   description: string;
+  /** The code on the sticker, for scanning. Missing when the material has none (yet). */
+  barcode?: string;
 }
 
 /** A stay at one place, taken from the Timeline export. Times are epoch milliseconds. */

@@ -1,7 +1,9 @@
 /** Steps 2–5 of the weekly flow: import, check hours, tools, document. */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { BarcodeScanner } from '../components/BarcodeScanner';
 import { TimesheetPreview } from '../components/TimesheetPreview';
 import { Button, Card, Checkbox, ErrorNotice, Field, Notice, Page, selectClass, useError } from '../components/ui';
+import { findByBarcode, matchBarcode } from '../lib/barcode';
 import { canShareFile, downloadFile, shareFile } from '../lib/device';
 import { dayName, formatDate, formatDayShort, formatHours, formatMinutes } from '../lib/format';
 import { applyProposals, dayTotal, HOUR_STEP, weekTotal, workdaysOf, type UnknownVisit } from '../lib/hours';
@@ -608,9 +610,32 @@ function ToolsStep({ week }: { week: WeekRecord }) {
   const [locationId, setLocationId] = useState('');
   const [regie, setRegie] = useState(false);
   const [message, setMessage] = useState('');
+  const [scanning, setScanning] = useState(false);
+  // A scanned code that no material in his list has yet. "Toevoegen" links it to the material he adds.
+  const [scanned, setScanned] = useState<{ code: string; known: boolean } | null>(null);
+  const amountField = useRef<HTMLInputElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
 
   const toolById = new Map(tools.map((t) => [t.id, t]));
   const locationById = new Map(locations.map((l) => [l.id, l]));
+
+  function onScan(code: string) {
+    setScanning(false);
+    setMessage('');
+    setSuggesting(false);
+    const match = matchBarcode(tools, code);
+    if (match.kind === 'unknown') {
+      setScanned({ code, known: false });
+      setText('');
+      setSuggesting(true);
+      nameField.current?.focus();
+      return;
+    }
+    setScanned(match.kind === 'catalog' ? { code, known: true } : null);
+    setText(match.kind === 'own' ? match.tool.name : match.item.name);
+    // The material is filled in; the amount is what he types next.
+    amountField.current?.focus();
+  }
 
   // Free text with suggestions from the list. A name that is not in the list yet is added on "Toevoegen".
   const typed = text.trim();
@@ -645,11 +670,17 @@ function ToolsStep({ week }: { week: WeekRecord }) {
       );
       return;
     }
+    // The scanned code goes with the material, unless that already has a code of its own.
+    const barcode = scanned && !findByBarcode(tools, scanned.code) ? scanned.code : undefined;
     let id = known?.id;
-    if (!id) {
+    if (!known) {
       id = crypto.randomUUID();
-      await saveTool({ id, name: typed, description: '' });
+      await saveTool({ id, name: typed, description: '', ...(barcode ? { barcode } : {}) });
+    } else if (barcode && !known.barcode) {
+      await saveTool({ ...known, barcode });
     }
+    if (!id) return;
+    setScanned(null);
     setMessage('');
     await save([
       ...week.tools,
@@ -698,7 +729,26 @@ function ToolsStep({ week }: { week: WeekRecord }) {
           <p className="text-base text-gray-700">Voeg eerst een werklocatie toe.</p>
         ) : (
           <>
+            <Button variant="secondary" onClick={() => setScanning(true)}>
+              Scan barcode
+            </Button>
+            {scanned && (
+              <Notice kind={scanned.known ? 'ok' : 'warning'}>
+                {scanned.known ? (
+                  <>Gescand: barcode <b>{scanned.code}</b>.</>
+                ) : (
+                  <>
+                    Barcode <b>{scanned.code}</b> ken ik nog niet. Typ of kies hieronder welk materiaal het is. Bij
+                    Toevoegen onthoud ik de barcode erbij.
+                  </>
+                )}{' '}
+                <button type="button" className="underline underline-offset-4" onClick={() => setScanned(null)}>
+                  Vergeet barcode
+                </button>
+              </Notice>
+            )}
             <Field
+              ref={nameField}
               label="Materiaal"
               placeholder="Typ om te zoeken…"
               value={text}
@@ -736,6 +786,7 @@ function ToolsStep({ week }: { week: WeekRecord }) {
               </p>
             )}
             <Field
+              ref={amountField}
               label="Hoeveelheid (hoeft niet)"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
@@ -829,6 +880,7 @@ function ToolsStep({ week }: { week: WeekRecord }) {
           </ul>
         </>
       )}
+      {scanning && <BarcodeScanner onScan={onScan} onClose={() => setScanning(false)} />}
     </Page>
   );
 }

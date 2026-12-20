@@ -9,7 +9,7 @@ Everything is stored on the phone (IndexedDB). There is no server and no account
 1. **Kies week** – defaults to the current ISO week.
 2. **Importeer Tijdlijn** – pick the exported JSON file, or share it into the app from Android. Only the selected week is used; importing the same file again changes nothing.
 3. **Controleer uren** – each workday gets a proposal of 8 in half-hour steps, split over the locations visited.
-4. **Vul materialen in** – materials per job number, each with an amount in free text ("3", "12 m"). Type to search the list; a name that is not in it yet is added. A line can be booked "Op regie"; on the timesheet it gets "(regie)" after the address, like regie hours. "Kopieer van vorige week" copies the lines without their amounts.
+4. **Vul materialen in** – materials per job number, each with an amount in free text ("3", "12 m"). Type to search the list; a name that is not in it yet is added. A line can be booked "Op regie"; on the timesheet it gets "(regie)" after the address, like regie hours. "Kopieer van vorige week" copies the lines without their amounts. "Scan barcode" reads the sticker on a material with the camera and fills in its name.
 5. **Maak document** – an optional remark ("Opmerking") that is printed at the bottom of the timesheet, a preview, then `Urenstaat week [nr] [jaar].pdf`, shared through the Android share sheet or saved. "Kopieer als tekst" copies the same content as tab-separated text, for changes the app cannot make.
 
 ### Hour rules
@@ -27,12 +27,21 @@ Everything is stored on the phone (IndexedDB). There is no server and no account
 - Days edited by hand are kept when a file is imported again.
 - All day boundaries use Europe/Amsterdam time, including daylight saving time.
 
+### Barcodes
+
+- A material can have a barcode (Materialen → Wijzig, or scanned). EAN/UPC, Code 128, Code 39 and QR codes are read.
+- A scanned code is looked up in his own list first, then in the built-in list `src/data/catalog.json`.
+- A code that is not known yet can be linked on the spot: he scans, picks or types the material, and "Toevoegen" stores the code with it. The next scan finds it.
+- **The built-in list is made up**, for testing. Replace it with the workshop's real list (`barcode` and `name` per line); a test checks it for double codes and wrong EAN-13 check digits.
+- Chrome on Android reads barcodes itself. Other browsers use a reader that is part of the app (`barcode-detector`, loaded only when scanning), so nothing is sent anywhere and scanning works offline.
+- The camera needs https (or localhost) and his permission. Without a camera the code can be typed.
+
 ## Development
 
 ```
 npm install
 npm run dev      # local development
-npm test         # unit tests (parser, matching, hour rules, PDF)
+npm test         # unit tests (parser, matching, hour rules, PDF, barcodes)
 npm run build    # type check + production build in dist/
 ```
 
@@ -43,6 +52,7 @@ Code layout:
 - `src/lib/geo.ts`, `tz.ts`, `week.ts`, `format.ts` – distance, time zone, ISO weeks, Dutch formats
 - `src/lib/pdf.ts` – the PDF
 - `src/lib/db.ts` – IndexedDB, backup and restore
+- `src/lib/barcode.ts`, `scanner.ts`, `src/components/BarcodeScanner.tsx` – matching scanned codes, the camera, the scan screen
 - `src/screens/` – the screens
 - `public/sw.js` – offline cache and Android share target
 - `design/` – the app icon (a clock with a folding ruler as hands) as SVG, the source of the PNGs in `public/icons/`. A new icon needs new PNG file names, or Chrome keeps showing the old one.
