@@ -3,7 +3,7 @@ import type { Table, Timesheet } from '../lib/timesheet';
 
 export function TimesheetPreview({ sheet }: { sheet: Timesheet }) {
   return (
-    <div className="space-y-4 rounded-sm bg-white p-4 text-black shadow-md" aria-label="Voorbeeld van de urenstaat">
+    <div className="space-y-4 rounded-sm bg-white p-3 text-black shadow-md" aria-label="Voorbeeld van de urenstaat">
       <div>
         <p className="text-xl font-bold">{sheet.title}</p>
         {sheet.lines.map((line) => (
@@ -12,7 +12,8 @@ export function TimesheetPreview({ sheet }: { sheet: Timesheet }) {
           </p>
         ))}
       </div>
-      <PreviewTable table={sheet.hours} alignLast="right" noWrap={[0, 1, 3]} />
+      <PreviewTable table={sheet.hours} alignLast="right" noWrap={[0, 1, 3]} shortDates />
+      {sheet.jobs && <PreviewTable table={sheet.jobs} alignLast="right" noWrap={[0, 2]} />}
       <PreviewTable table={sheet.tools} noWrap={[2]} />
       {sheet.note.text && (
         <div>
@@ -24,16 +25,29 @@ export function TimesheetPreview({ sheet }: { sheet: Timesheet }) {
   );
 }
 
-/** noWrap: columns kept on one line (dates, job numbers, hours), so the address column does the wrapping. */
-function PreviewTable({ table, alignLast, noWrap = [] }: { table: Table; alignLast?: 'right'; noWrap?: number[] }) {
-  const cell = 'border border-black px-1 py-0.5 align-top break-words';
+/**
+ * shortDates: the first column without the year, so the hours still fit on a small phone.
+ * noWrap: columns kept on one line (dates, job numbers, hours), so the address column does the wrapping.
+ */
+function PreviewTable({
+  table,
+  alignLast,
+  noWrap = [],
+  shortDates = false,
+}: {
+  table: Table;
+  alignLast?: 'right';
+  noWrap?: number[];
+  shortDates?: boolean;
+}) {
+  const cell = 'border border-black px-1 py-0.5 align-top hyphens-auto wrap-anywhere';
   const align = (index: number) =>
     `${alignLast && index === table.head.length - 1 ? 'text-right' : 'text-left'} ${noWrap.includes(index) ? 'whitespace-nowrap' : ''}`;
   return (
     <div>
       <p className="mb-1 text-base font-bold">{table.title}</p>
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-[12px] leading-snug">
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={table.title}>
+        <table className="w-full border-collapse text-[13px] leading-snug">
           <thead>
             <tr>
               {table.head.map((heading, i) => (
@@ -55,12 +69,20 @@ function PreviewTable({ table, alignLast, noWrap = [] }: { table: Table; alignLa
                 <tr key={r}>
                   {row.map((value, i) => (
                     <td key={i} className={`${cell} ${align(i)}`}>
-                      {value}
+                      {shortDates && i === 0 ? value.replace(/-\d{4}$/, '') : value}
                     </td>
                   ))}
                 </tr>
               ))
             )}
+            {table.foot?.map((row) => (
+              <tr key={row[0]} className="font-bold">
+                <td className={cell} colSpan={row.length - 1}>
+                  {row[0]}
+                </td>
+                <td className={`${cell} text-right whitespace-nowrap`}>{row[row.length - 1]}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>

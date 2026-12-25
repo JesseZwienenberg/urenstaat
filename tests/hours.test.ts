@@ -169,8 +169,8 @@ describe('sample week 47 of 2026', () => {
     // Thursday: the 10-minute petrol stop is ignored, both drives count.
     expect(days['2026-11-19']).toEqual({ A: 475 + 35 });
     expect(days['2026-11-20']).toEqual({ A: 260 + 35, B: 15 + 25 });
-    // Unknown stays during working hours: the builders' merchant, and home after work.
-    expect(unknown.filter((u) => u.date === '2026-11-18')).toHaveLength(2);
+    // Unknown stay during working hours: the builders' merchant. Home is known from the Timeline.
+    expect(unknown.filter((u) => u.date === '2026-11-18')).toHaveLength(1);
     expect(unknown.every((u) => workdays.includes(u.date))).toBe(true);
   });
 
@@ -233,7 +233,7 @@ describe('sample week 47 of 2026', () => {
     });
     // 20 min drive + 30 min at the builders' merchant + 30 min drive + 490 min on the job.
     expect(days['2026-11-18']).toEqual({ B: 20 + 30 + 30 + 490 });
-    expect(unknown.filter((u) => u.date === '2026-11-18')).toHaveLength(1); // only home is left
+    expect(unknown.filter((u) => u.date === '2026-11-18')).toHaveLength(0);
   });
 
   it('hides a private place and does not count it', () => {
@@ -242,7 +242,7 @@ describe('sample week 47 of 2026', () => {
       places: [bouwmarkt('private')],
     });
     expect(days['2026-11-18']).toEqual({ B: 490 + 30 });
-    expect(unknown.filter((u) => u.date === '2026-11-18')).toHaveLength(1);
+    expect(unknown.filter((u) => u.date === '2026-11-18')).toHaveLength(0);
   });
 
   it('only counts time between 06:00 and 17:00', () => {

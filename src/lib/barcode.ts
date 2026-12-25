@@ -50,6 +50,21 @@ export type ScanMatch =
   | { kind: 'catalog'; item: CatalogItem }
   | { kind: 'unknown' };
 
+/**
+ * What "Toevoegen" does with a scanned code for the material he adds (`material` is undefined
+ * for a new one): store it with the material, nothing (no code, or a material in his list has it
+ * already), or nothing because the material already has a different code.
+ */
+export function codeToLink(
+  tools: readonly Tool[],
+  material: Tool | undefined,
+  code: string | undefined,
+): { action: 'link'; code: string } | { action: 'none' } | { action: 'has-other'; current: string } {
+  if (!code || findByBarcode(tools, code)) return { action: 'none' };
+  if (material?.barcode) return { action: 'has-other', current: material.barcode };
+  return { action: 'link', code };
+}
+
 /** Looks a scanned code up: his own list first, then the built-in list. */
 export function matchBarcode(tools: readonly Tool[], code: string, catalog = CATALOG): ScanMatch {
   const tool = findByBarcode(tools, code);

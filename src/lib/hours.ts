@@ -8,17 +8,19 @@
  *    half-hour steps, in proportion to the measured time. A regie location gets
  *    its measured time rounded up instead; the other locations share the rest.
  */
-import type {
-  DayRecord,
-  HourEntry,
-  MarkedPlace,
-  Settings,
-  Travel,
-  Visit,
-  WeekRecord,
-  WorkLocation,
+import {
+  PLACE_RADIUS,
+  type DayRecord,
+  type HourEntry,
+  type MarkedPlace,
+  type Settings,
+  type Travel,
+  type Visit,
+  type WeekRecord,
+  type WorkLocation,
 } from '../types';
-import { matchLocation, nearestWithin } from './geo';
+import { haversineMeters, matchLocation, nearestWithin } from './geo';
+import { HOME_NAME } from './timeline/parser';
 import { addDays, atLocalHourMs, dateKeyOf, isWeekend, startOfDayMs } from './tz';
 import { weekDates } from './week';
 
@@ -51,6 +53,8 @@ export interface MeasureOptions {
   workStartHour: number;
   workEndHour: number;
   places?: MarkedPlace[];
+  /** Jobs that already have hours in this week: they keep matching after they are finished. */
+  used?: ReadonlySet<string>;
 }
 
 /**
@@ -88,7 +92,7 @@ export function measureWeek(
     .filter((v) => v.endMs - v.startMs >= options.minStayMinutes * MINUTE)
     .sort((a, b) => a.startMs - b.startMs)
     .map((stay) => {
-      const location = matchLocation(stay.lat, stay.lng, locations);
+      const location = matchLocation(stay.lat, stay.lng, locations, { date: dateKeyOf(stay.startMs), used: options.used });
       return { ...stay, location, place: location ? null : nearestWithin(stay.lat, stay.lng, places) };
     });
 
@@ -97,8 +101,9 @@ export function measureWeek(
 
     if (!stay.location) {
       // Unmarked places are listed for review, but only if he was there during working hours.
+      // His home needs no question: the Timeline says so itself.
       const window = windows.get(startDate);
-      if (!stay.place && window && overlapMs(stay.startMs, stay.endMs, window.start, window.end) > 0) {
+      if (!stay.place && stay.name !== HOME_NAME && window && overlapMs(stay.startMs, stay.endMs, window.start, window.end) > 0) {
         const { location: _location, place: _place, ...visit } = stay;
         unknown.push({ ...visit, date: startDate });
       }
@@ -216,12 +221,22 @@ function splitHours(minutesByLocation: Record<string, number>, hours: number): H
   }));
 }
 
+/** Hours worked on a day. Hours off are not in it (see dayOff). */
 export function dayTotal(day: DayRecord | undefined): number {
   return day ? day.entries.reduce((sum, e) => sum + e.hours, 0) : 0;
 }
 
+export function dayOff(day: DayRecord | undefined): number {
+  return day?.offHours ?? 0;
+}
+
+/** Hours worked in a week. Hours off are not in it (see weekOff). */
 export function weekTotal(week: WeekRecord): number {
   return Object.values(week.days).reduce((sum, day) => sum + dayTotal(day), 0);
+}
+
+export function weekOff(week: WeekRecord): number {
+  return Object.values(week.days).reduce((sum, day) => sum + dayOff(day), 0);
 }
 
 /** Monday–Friday of the week: the only days that get automatic proposals. */
@@ -229,9 +244,32 @@ export function workdaysOf(week: WeekRecord): string[] {
   return weekDates(week).filter((date) => !isWeekend(date));
 }
 
+/** The jobs with hours in this week. */
+export function usedJobs(week: WeekRecord): Set<string> {
+  return new Set(Object.values(week.days).flatMap((d) => d.entries.map((e) => e.locationId)));
+}
+
+/** The jobs and marked places the hours are worked out with. */
+export interface MatchData {
+  locations: WorkLocation[];
+  places: MarkedPlace[];
+}
+
+/** Minutes and proposed hours per workday, from the week's stored Timeline data. Changes nothing. */
+function workOut(week: WeekRecord, { locations, places }: MatchData, settings: Settings) {
+  const workdays = workdaysOf(week);
+  const regie = new Set(locations.filter((l) => l.regie).map((l) => l.id));
+  const measure = measureWeek(week.visits, week.travels, locations, workdays, { ...settings, places, used: usedJobs(week) });
+  const proposed = Object.fromEntries(
+    workdays.map((date) => [date, proposeHours(measure.days[date], settings.normHours, regie)]),
+  );
+  return { workdays, measure, proposed };
+}
+
 /**
- * Recalculates the proposals for a week from its stored Timeline data.
- * Days he edited by hand keep their hours; only their measured times are refreshed.
+ * Works out the proposals for a week from its stored Timeline data: after an import, or when he
+ * asks for it. Days he edited by hand keep their hours; only their measured times are refreshed.
+ * Opening a saved week must never do this: a week that was sent has to stay as it was.
  */
 export function applyProposals(
   week: WeekRecord,
@@ -239,24 +277,112 @@ export function applyProposals(
   settings: Settings,
   places: MarkedPlace[] = [],
 ): { week: WeekRecord; unknown: UnknownVisit[] } {
-  const workdays = workdaysOf(week);
-  const regie = new Set(locations.filter((l) => l.regie).map((l) => l.id));
-  const measure = measureWeek(week.visits, week.travels, locations, workdays, { ...settings, places });
+  const { workdays, measure, proposed } = workOut(week, { locations, places }, settings);
   const days: Record<string, DayRecord> = { ...week.days };
-
   for (const date of workdays) {
-    const minutes = measure.days[date];
     const existing = days[date];
-    if (existing?.manual) {
-      days[date] = {
-        ...existing,
-        entries: existing.entries.map((e) => ({ ...e, measuredMinutes: minutes[e.locationId] ?? 0 })),
-      };
-    } else if (week.importedAt !== null) {
-      days[date] = { date, manual: false, entries: proposeHours(minutes, settings.normHours, regie) };
-    }
+    if (existing?.manual) days[date] = withMeasured(existing, measure.days[date]);
+    else if (week.importedAt !== null) days[date] = { date, manual: false, entries: proposed[date] };
   }
   return { week: { ...week, days }, unknown: measure.unknown };
+}
+
+function withMeasured(day: DayRecord, minutes: Record<string, number>): DayRecord {
+  return { ...day, entries: day.entries.map((e) => ({ ...e, measuredMinutes: minutes[e.locationId] ?? 0 })) };
+}
+
+/**
+ * Brings a week up to date after a job or marked place was added or changed. Only the days
+ * where that change makes a difference get new hours; every other day stays as it was,
+ * also when for example the hours per workday were changed in the meantime.
+ */
+export function applyChange(week: WeekRecord, before: MatchData, after: MatchData, settings: Settings): WeekRecord {
+  if (week.importedAt === null) return week;
+  const was = workOut(week, before, settings);
+  const is = workOut(week, after, settings);
+  const days = { ...week.days };
+  let changed = false;
+  for (const date of is.workdays) {
+    if (JSON.stringify(was.proposed[date]) === JSON.stringify(is.proposed[date])) continue;
+    changed = true;
+    const existing = days[date];
+    days[date] = existing?.manual
+      ? withMeasured(existing, is.measure.days[date])
+      : { date, manual: false, entries: is.proposed[date] };
+  }
+  return changed ? { ...week, days } : week;
+}
+
+/** Whether working the week out again now would give other hours than are saved. */
+export function isOutdated(week: WeekRecord, data: MatchData, settings: Settings): boolean {
+  if (week.importedAt === null) return false;
+  const { workdays, proposed } = workOut(week, data, settings);
+  const key = (entries: HourEntry[]) => entries.map((e) => `${e.locationId}:${e.hours}`).sort().join();
+  return workdays.some((date) => !week.days[date]?.manual && key(week.days[date]?.entries ?? []) !== key(proposed[date]));
+}
+
+/** Measured minutes per job on Saturday and Sunday. Never filled in by itself, only suggested. */
+export function weekendWork(week: WeekRecord, data: MatchData, settings: Settings): Record<string, HourEntry[]> {
+  const dates = weekDates(week).filter(isWeekend);
+  const { days } = measureWeek(week.visits, week.travels, data.locations, dates, {
+    ...settings,
+    places: data.places,
+    used: usedJobs(week),
+  });
+  return Object.fromEntries(
+    dates.map((date) => [
+      date,
+      Object.entries(days[date])
+        .filter(([, minutes]) => minutes >= MIN_MINUTES_FOR_HOUR)
+        .map(([locationId, minutes]) => ({ locationId, hours: measuredHours(minutes), measuredMinutes: minutes })),
+    ]),
+  );
+}
+
+/** Measured time as hours for the timesheet: rounded up to a half hour. */
+export function measuredHours(minutes: number): number {
+  return Math.max(HOUR_STEP, Math.ceil(minutes / (HOUR_STEP * 60)) * HOUR_STEP);
+}
+
+/** Under this part of a full workday, a proposal of the full workday is worth a question. */
+const SHORT_DAY = 0.75;
+
+/**
+ * The measured minutes of a day that got a full workday proposed while he was there much
+ * shorter, or null when there is nothing to ask. Not for days he checked or changed himself.
+ */
+export function shortDayMinutes(day: DayRecord | undefined, normHours: number, regie: ReadonlySet<string>): number | null {
+  if (!day || day.manual || day.entries.length === 0 || day.entries.some((e) => regie.has(e.locationId))) return null;
+  const minutes = day.entries.reduce((sum, e) => sum + e.measuredMinutes, 0);
+  return minutes > 0 && minutes < normHours * 60 * SHORT_DAY ? minutes : null;
+}
+
+/** Unknown stays at the same place taken together, longest first. */
+export interface UnknownPlace {
+  lat: number;
+  lng: number;
+  name?: string;
+  address?: string;
+  visits: UnknownVisit[];
+}
+
+export function groupUnknown(visits: UnknownVisit[]): UnknownPlace[] {
+  const groups: UnknownPlace[] = [];
+  for (const visit of visits) {
+    const group = groups.find((g) => haversineMeters(g.lat, g.lng, visit.lat, visit.lng) <= PLACE_RADIUS);
+    if (group) {
+      group.visits.push(visit);
+      group.name ??= visit.name;
+      group.address ??= visit.address;
+    } else groups.push({ lat: visit.lat, lng: visit.lng, name: visit.name, address: visit.address, visits: [visit] });
+  }
+  const length = (g: UnknownPlace) => g.visits.reduce((sum, v) => sum + v.endMs - v.startMs, 0);
+  return groups.sort((a, b) => length(b) - length(a));
+}
+
+/** The stays during working hours at places the app does not know. */
+export function unknownVisits(week: WeekRecord, data: MatchData, settings: Settings): UnknownVisit[] {
+  return workOut(week, data, settings).measure.unknown;
 }
 
 export function emptyWeek(isoYear: number, isoWeek: number, id: string): WeekRecord {

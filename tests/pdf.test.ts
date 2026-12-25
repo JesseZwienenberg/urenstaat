@@ -111,6 +111,34 @@ describe('timesheet content', () => {
       ['di 17-11-2026', '2026-021', 'Laan 1', '9,5'], // always regie: one row, as it is
     ]);
   });
+  it('adds up the week, and the hours per job', () => {
+    expect(sheet.hours.foot).toEqual([['Totaal gewerkt', '', '', '19,5']]);
+    expect(sheet.jobs?.rows).toEqual([
+      ['2026-014', 'Dorpsstraat 12, 3811 AB Amersfoort', '5'],
+      ['2026-014', 'Dorpsstraat 12, 3811 AB Amersfoort (regie)', '3'],
+      ['2026-020', 'Schuur Bakker (regie)', '2'],
+      ['2026-021', 'Laan 1', '9,5'],
+    ]);
+  });
+  it('keeps days off apart, and leaves the table per job out when there is one job', () => {
+    const one = buildTimesheet({
+      week: {
+        ...emptyWeek(2026, 47, '2026-W47'),
+        days: {
+          '2026-11-16': { date: '2026-11-16', manual: true, entries: [{ locationId: 'A', hours: 4, measuredMinutes: 0 }], offHours: 4 },
+        },
+      },
+      settings,
+      locations: places,
+      tools: [],
+    });
+    expect(one.hours.rows[1]).toEqual(['ma 16-11-2026', '', 'Vrij', '4']);
+    expect(one.hours.foot).toEqual([
+      ['Totaal gewerkt', '', '', '4'],
+      ['Totaal vrij', '', '', '4'],
+    ]);
+    expect(one.jobs).toBeNull();
+  });
   it('uses the name when there is no address, and shows the amount', () => {
     expect(sheet.tools.head).toEqual(['Materiaal', 'Hoeveelheid', 'Werknummer', 'Adres']);
     expect(sheet.tools.rows[0]).toEqual(['Plint', '12 m', '2026-020', 'Schuur Bakker']);

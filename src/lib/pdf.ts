@@ -2,7 +2,8 @@
 import { jsPDF } from 'jspdf';
 import autoTable, { type RowInput } from 'jspdf-autotable';
 import type { WeekRecord } from '../types';
-import { buildTimesheet, type Table, type TimesheetInput } from './timesheet';
+import { pdfText } from './pdf-text';
+import { buildTimesheet, type Table, type Timesheet, type TimesheetInput } from './timesheet';
 
 export type PdfInput = TimesheetInput;
 
@@ -13,8 +14,22 @@ export function pdfFileName(week: WeekRecord): string {
 const BLACK = 0;
 const MARGIN = 15;
 
+/** The same timesheet with only characters the PDF font has. */
+function printable(sheet: Timesheet): Timesheet {
+  const rows = (list: string[][]) => list.map((row) => row.map(pdfText));
+  const table = (t: Table): Table => ({ ...t, rows: rows(t.rows), foot: t.foot && rows(t.foot) });
+  return {
+    ...sheet,
+    lines: sheet.lines.map(pdfText),
+    hours: table(sheet.hours),
+    jobs: sheet.jobs && table(sheet.jobs),
+    tools: table(sheet.tools),
+    note: { ...sheet.note, text: pdfText(sheet.note.text) },
+  };
+}
+
 export function buildPdf(input: PdfInput): jsPDF {
-  const sheet = buildTimesheet(input);
+  const sheet = printable(buildTimesheet(input));
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
 
   // Header
@@ -45,8 +60,30 @@ export function buildPdf(input: PdfInput): jsPDF {
     headStyles: { fillColor: 255, textColor: BLACK, fontStyle: 'bold' as const, lineWidth: 0.2 },
   };
 
-  const body = (table: Table): RowInput[] =>
-    table.rows.length > 0 ? table.rows : [[{ content: table.empty, colSpan: table.head.length }]];
+  const body = (table: Table): RowInput[] => [
+    ...(table.rows.length > 0 ? table.rows : [[{ content: table.empty, colSpan: table.head.length }]]),
+    ...(table.foot ?? []).map((row): RowInput => {
+      const last = row[row.length - 1];
+      return [
+        { content: row[0], colSpan: row.length - 1, styles: { fontStyle: 'bold' } },
+        { content: last, styles: { fontStyle: 'bold', halign: 'right' } },
+      ];
+    }),
+  ];
+  const endOfTable = () => (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+
+  /** The heading of the next table, on a new page when there is no room for the start of it. */
+  const heading = (title: string): number => {
+    let at = endOfTable() + 12;
+    if (at > 260) {
+      doc.addPage();
+      at = 20;
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.text(title, MARGIN, at);
+    return at + 3;
+  };
 
   // Table 1: Uren
   doc.setFont('helvetica', 'bold');
@@ -60,19 +97,21 @@ export function buildPdf(input: PdfInput): jsPDF {
     columnStyles: { 0: { cellWidth: 34 }, 1: { cellWidth: 34 }, 3: { cellWidth: 20, halign: 'right' } },
   });
 
-  // Table 2: Gebruikte materialen
-  const afterHours = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
-  let toolsY = afterHours + 12;
-  if (toolsY > 260) {
-    doc.addPage();
-    toolsY = 20;
+  // Table 2: hours per job, when there is more than one
+  if (sheet.jobs) {
+    autoTable(doc, {
+      ...tableStyle,
+      startY: heading(sheet.jobs.title),
+      head: [sheet.jobs.head],
+      body: body(sheet.jobs),
+      columnStyles: { 0: { cellWidth: 34 }, 2: { cellWidth: 20, halign: 'right' } },
+    });
   }
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.text(sheet.tools.title, MARGIN, toolsY);
+
+  // Table 3: Gebruikte materialen
   autoTable(doc, {
     ...tableStyle,
-    startY: toolsY + 3,
+    startY: heading(sheet.tools.title),
     head: [sheet.tools.head],
     body: body(sheet.tools),
     columnStyles: { 0: { cellWidth: 52 }, 1: { cellWidth: 30 }, 2: { cellWidth: 32 } },
@@ -82,11 +121,10 @@ export function buildPdf(input: PdfInput): jsPDF {
   if (sheet.note.text) {
     const LINE = 5;
     const BOTTOM = 297 - MARGIN;
-    const afterTools = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10);
     const lines: string[] = doc.splitTextToSize(sheet.note.text, 210 - 2 * MARGIN);
-    let noteY = afterTools + 12;
+    let noteY = endOfTable() + 12;
     // Keep the heading together with at least the first two lines.
     if (noteY + 6 + Math.min(lines.length, 2) * LINE > BOTTOM) {
       doc.addPage();

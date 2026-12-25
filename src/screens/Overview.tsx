@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Button, Card, Field, Notice, Page } from '../components/ui';
-import { formatDate, formatHours } from '../lib/format';
+import { Button, Field, Fold, Notice, Page } from '../components/ui';
+import { formatDayMonth, formatHours } from '../lib/format';
 import { addressLine, locationLabel } from '../lib/location';
 import { buildOverview, jobText, type JobOverview } from '../lib/overview';
 import { normalizeName } from '../lib/search';
 import { useStore } from '../store';
 
-/** Totals per werknummer over all saved weeks, newest job first. */
+/** Totals per job over all saved weeks, newest job first. */
 export function Overview() {
   const { weeks, locations, tools } = useStore();
   const jobs = useMemo(() => buildOverview(Object.values(weeks), locations, tools), [weeks, locations, tools]);
@@ -18,7 +18,7 @@ export function Overview() {
   });
 
   return (
-    <Page title="Overzicht per werknummer" subtitle="Uren en materialen uit alle opgeslagen weken">
+    <Page title="Overzicht per klus" subtitle="Tik op een klus voor de weken en materialen">
       {jobs.length === 0 ? (
         <p className="text-gray-600">Nog geen uren of materialen opgeslagen.</p>
       ) : (
@@ -55,35 +55,30 @@ function JobCard({ job }: { job: JobOverview }) {
   }
 
   return (
-    <Card className="p-0">
-      <details>
-        <summary className="flex min-h-16 cursor-pointer list-none items-start justify-between gap-3 p-4">
+    <Fold
+      title={
+        <span className="flex items-start justify-between gap-3">
           <span className="min-w-0">
-            <span className="block text-lg font-semibold">{locationLabel(job.location)}</span>
-            {address && <span className="block text-sm break-words text-gray-600">{address}</span>}
-            <span className="mt-1 block text-sm text-gray-600">
-              <span className="whitespace-nowrap">{formatDate(job.firstDate)}</span> t/m{' '}
-              <span className="whitespace-nowrap">{formatDate(job.lastDate)}</span>
-            </span>
+            <span className="block break-words">{locationLabel(job.location)}</span>
+            {address && <span className="block text-sm font-normal break-words text-gray-600">{address}</span>}
           </span>
           <span className="shrink-0 text-right">
-            <span className="block text-xl font-bold">{formatHours(job.hours)} uur</span>
+            <span className="block text-xl font-bold whitespace-nowrap">{formatHours(job.hours)} uur</span>
             {job.regieHours > 0 && (
-              <span className="block text-sm font-semibold text-emerald-800">
-                waarvan regie {formatHours(job.regieHours)}
-              </span>
+              <span className="block text-sm text-emerald-800">{formatHours(job.regieHours)} regie</span>
             )}
           </span>
-        </summary>
-
-        <div className="space-y-4 border-t border-gray-200 p-4">
+        </span>
+      }
+    >
           <p className="text-base text-gray-700">
             {job.days} {job.days === 1 ? 'dag' : 'dagen'} gewerkt, in {job.weeks.length}{' '}
-            {job.weeks.length === 1 ? 'week' : 'weken'}.
+            {job.weeks.length === 1 ? 'week' : 'weken'}: van {formatDayMonth(job.firstDate)} t/m {formatDayMonth(job.lastDate)}{' '}
+            {job.lastDate.slice(0, 4)}.
           </p>
 
           <div>
-            <h3 className="text-lg font-semibold">Per week</h3>
+            <h2 className="text-lg font-semibold">Per week</h2>
             <ul className="mt-1 divide-y divide-gray-200">
               {job.weeks.map((w) => (
                 <li key={w.id} className="flex justify-between py-1.5 text-base">
@@ -97,7 +92,7 @@ function JobCard({ job }: { job: JobOverview }) {
           </div>
 
           <div>
-            <h3 className="text-lg font-semibold">Materialen</h3>
+            <h2 className="text-lg font-semibold">Materialen</h2>
             {job.materials.length === 0 ? (
               <p className="text-base text-gray-600">Geen materialen.</p>
             ) : (
@@ -122,7 +117,7 @@ function JobCard({ job }: { job: JobOverview }) {
           {copied === 'ok' && <Notice kind="ok">Gekopieerd. Plak het waar je wilt, bijvoorbeeld in je factuur.</Notice>}
           {copied === 'manual' && (
             <>
-              <Notice kind="info">Kopiëren lukte niet. Houd de tekst hieronder ingedrukt om hem te kopiëren.</Notice>
+              <Notice kind="info">Kopiëren lukte niet vanzelf. Houd je vinger op de tekst hieronder en kies Kopiëren.</Notice>
               <textarea
                 readOnly
                 rows={8}
@@ -131,8 +126,6 @@ function JobCard({ job }: { job: JobOverview }) {
               />
             </>
           )}
-        </div>
-      </details>
-    </Card>
+    </Fold>
   );
 }

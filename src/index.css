@@ -12,6 +12,15 @@ body {
   color: #111827;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   overscroll-behavior-y: contain;
+  /* A long word ("spaanplaatschroeven") goes on the next line instead of pushing the page wider than the phone. */
+  overflow-wrap: break-word;
+}
+
+/* Large letters (Chrome zooms the page, so there is less room): the title scrolls along, so the content keeps the space. */
+@media (max-height: 600px) {
+  .page-header {
+    position: static;
+  }
 }
 
 button,

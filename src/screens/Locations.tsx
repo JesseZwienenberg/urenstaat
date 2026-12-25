@@ -1,19 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
-import { BarcodeScanner } from '../components/BarcodeScanner';
-import { Button, Card, Checkbox, ErrorNotice, Field, Notice, Page, useError } from '../components/ui';
-import { barcodeKey, cleanBarcode, findByBarcode, matchBarcode } from '../lib/barcode';
-import { currentPosition, searchAddress, type AddressResult } from '../lib/device';
+import { useEffect, useState } from 'react';
+import { Button, Card, Checkbox, ErrorNotice, Field, Fold, Notice, Page, useError } from '../components/ui';
+import { currentPosition, mapUrl, searchAddress, type AddressResult } from '../lib/device';
+import { dayOff, dayTotal, usedJobs } from '../lib/hours';
 import { byWerknummer, locationLabel } from '../lib/location';
-import { findByName, searchByName } from '../lib/search';
-import { useStore } from '../store';
+import { todayKey } from '../lib/tz';
+import { useGuard, useStore } from '../store';
 import { DEFAULT_RADIUS, type WorkLocation } from '../types';
 
-/** A location just added from the list: highlighted and scrolled to when the list shows again. */
+/** A job just added from the list: highlighted and scrolled to when the list shows again. */
 let justAdded: string | null = null;
 
 export function Locations() {
-  const { locations, places, go, saveLocation, deletePlace } = useStore();
-  const [showArchived, setShowArchived] = useState(false);
+  const { locations, places, go, saveLocation, savePlace, deletePlace, showToast } = useStore();
   const [highlight] = useState(() => {
     const id = justAdded;
     justAdded = null;
@@ -25,165 +23,257 @@ export function Locations() {
     const timer = setTimeout(() => {
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       document
-        .getElementById(`locatie-${highlight}`)
+        .getElementById(`klus-${highlight}`)
         ?.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
     }, 50);
     return () => clearTimeout(timer);
   }, [highlight]);
   const active = locations.filter((l) => !l.archived).sort(byWerknummer);
-  const archived = locations.filter((l) => l.archived).sort(byWerknummer);
+  const finished = locations.filter((l) => l.archived).sort(byWerknummer);
+
+  function finish(location: WorkLocation) {
+    void saveLocation({ ...location, archived: true, archivedOn: todayKey() });
+    showToast(`${locationLabel(location)} is klaar. De uren blijven bewaard.`, () => void saveLocation(location));
+  }
+
+  function reopen(location: WorkLocation) {
+    const { archivedOn: _day, ...rest } = location;
+    void saveLocation({ ...rest, archived: false });
+    showToast(`${locationLabel(location)} staat weer bij je klussen.`);
+  }
 
   const row = (location: WorkLocation) => (
-    <Card key={location.id} id={`locatie-${location.id}`} highlighted={location.id === highlight} className="space-y-3">
+    <Card key={location.id} id={`klus-${location.id}`} highlighted={location.id === highlight} className="space-y-3">
       <div>
-        <p className="text-lg font-bold">{locationLabel(location)}</p>
-        <p className="text-base text-gray-700">{location.address}</p>
+        <p className="text-lg font-bold break-words">{locationLabel(location)}</p>
+        <p className="text-base break-words text-gray-700">{location.address}</p>
         {location.regie && <p className="text-base font-semibold text-emerald-800">Altijd regie</p>}
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Button variant="secondary" onClick={() => go({ name: 'location', id: location.id })}>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-3">
+        <Button variant="secondary" size="md" onClick={() => go({ name: 'location', id: location.id })}>
           Wijzig
         </Button>
-        <Button variant="secondary" onClick={() => saveLocation({ ...location, archived: !location.archived })}>
-          {location.archived ? 'Terugzetten' : 'Archiveer'}
+        <Button variant="secondary" size="md" onClick={() => (location.archived ? reopen(location) : finish(location))}>
+          {location.archived ? 'Weer openen' : 'Klus is klaar'}
         </Button>
       </div>
     </Card>
   );
 
   return (
-    <Page title="Werklocaties" footer={<Button onClick={() => go({ name: 'location' })}>+ Nieuwe locatie</Button>}>
-      {active.length === 0 && <p className="text-gray-600">Nog geen werklocaties.</p>}
+    <Page title="Klussen" footer={<Button onClick={() => go({ name: 'location' })}>+ Nieuwe klus</Button>}>
+      {active.length === 0 && <p className="text-lg text-gray-600">Nog geen klussen.</p>}
       {active.map(row)}
-      {archived.length > 0 && (
-        <>
-          <Button variant="ghost" onClick={() => setShowArchived(!showArchived)}>
-            {showArchived ? 'Verberg' : 'Toon'} gearchiveerde locaties ({archived.length})
-          </Button>
-          {showArchived && archived.map(row)}
-        </>
-      )}
+      {finished.length > 0 && <Fold title={`Klaar (${finished.length})`}>{finished.map(row)}</Fold>}
 
       {places.length > 0 && (
-        <>
-          <h2 className="pt-2 text-xl font-bold">Vaste plekken</h2>
-          <p className="text-base text-gray-700">
-            Plekken zonder werknummer die je hebt gemarkeerd bij “Onbekende plekken”.
-          </p>
+        <Fold title={`Andere plekken (${places.length})`}>
+          <p className="text-base text-gray-700">Plekken waarvan je hebt gezegd dat het geen klus is.</p>
           {[...places]
             .sort((a, b) => a.name.localeCompare(b.name, 'nl'))
             .map((place) => (
-              <Card key={place.id} className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-lg font-bold">{place.name}</p>
+              <div key={place.id} className="flex items-center justify-between gap-3 border-t border-gray-200 pt-3">
+                <div className="min-w-0">
+                  <p className="text-lg font-bold break-words">{place.name}</p>
                   <p className="text-base text-gray-700">
-                    {place.kind === 'work' ? 'Werk: telt mee bij de volgende klus' : 'Privé: telt niet mee'}
+                    {place.kind === 'work' ? 'Telt mee bij de klus erna' : 'Privé, telt niet mee'}
                   </p>
                 </div>
                 <Button
-                  variant="danger"
-                  className="w-auto! text-base"
+                  variant="secondary"
+                  size="md"
+                  className="w-auto!"
                   onClick={() => {
-                    if (window.confirm(`“${place.name}” niet meer als vaste plek gebruiken?`)) void deletePlace(place.id);
+                    void deletePlace(place.id);
+                    showToast(`${place.name} is van de lijst.`, () => void savePlace(place));
                   }}
                 >
-                  Verwijder
+                  Haal weg
                 </Button>
-              </Card>
+              </div>
             ))}
-        </>
+        </Fold>
       )}
     </Page>
   );
 }
 
+/** Where the app looks for him, and in words what that is. */
+interface Spot {
+  lat: number;
+  lng: number;
+  label: string;
+}
+
 export function LocationForm({
   id,
   preset,
+  weekId,
+  date,
 }: {
   id?: string;
   preset?: { lat: number; lng: number; name?: string; address?: string };
+  weekId?: string;
+  date?: string;
 }) {
-  const { locations, saveLocation, back, previous } = useStore();
+  const { locations, weeks, settings, saveLocation, deleteLocation, updateWeek, back, previous, setGuard, ask, showToast } = useStore();
   const existing = locations.find((l) => l.id === id);
   const [werknummer, setWerknummer] = useState(existing?.werknummer ?? '');
   const [name, setName] = useState(existing?.name ?? preset?.name ?? '');
   const [address, setAddress] = useState(existing?.address ?? preset?.address ?? '');
-  const [radius, setRadius] = useState(existing?.radius ?? DEFAULT_RADIUS);
+  const [radius, setRadius] = useState(String(existing?.radius ?? DEFAULT_RADIUS));
   const [regie, setRegie] = useState(existing?.regie ?? false);
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(
-    existing ? { lat: existing.lat, lng: existing.lng } : (preset ?? null),
+  const [spot, setSpot] = useState<Spot | null>(
+    existing
+      ? { lat: existing.lat, lng: existing.lng, label: existing.address || 'de plek die je eerder hebt gekozen' }
+      : preset
+        ? { lat: preset.lat, lng: preset.lng, label: preset.address ?? 'de plek uit je Tijdlijn' }
+        : null,
   );
-  const [results, setResults] = useState<AddressResult[] | null>(null);
+  // The address the spot belongs to; null when it was chosen without one (standing on the job).
+  // Typing another address leaves the spot behind: then he has to choose.
+  const [spotAddress, setSpotAddress] = useState(spot && address.trim() ? address : null);
+  const moved = spot !== null && spotAddress !== null && address.trim() !== '' && address.trim() !== spotAddress.trim();
+  const [askMoved, setAskMoved] = useState(false);
+  const [found, setFound] = useState<{ results: AddressResult[]; streetOnly: boolean; thenSave: boolean } | null>(null);
   const [busy, setBusy] = useState<'search' | 'gps' | null>(null);
   const [error, setError] = useError();
 
-  async function search() {
-    if (address.trim() === '') {
-      setError('Vul eerst een adres in.');
-      return;
-    }
+  const now = JSON.stringify([werknummer, name, address, radius, regie, spot?.lat, spot?.lng]);
+  const [start] = useState(now);
+  useGuard(
+    now === start
+      ? null
+      : {
+          title: 'Klus nog niet opgeslagen',
+          text: 'Als je nu weggaat, ben je kwijt wat je hebt ingevuld.',
+          yes: 'Weggaan zonder opslaan',
+          no: 'Hier blijven',
+          danger: true,
+        },
+  );
+
+  async function search(thenSave = false) {
+    if (address.trim() === '') return setError('Vul eerst een adres in.');
     setBusy('search');
     setError('');
-    setResults(null);
+    setFound(null);
+    setAskMoved(false);
     try {
-      const found = await searchAddress(address.trim());
-      if (found.length === 0) setError('Adres niet gevonden. Probeer straat, huisnummer en plaats.');
-      else if (found.length === 1) pick(found[0]);
-      else setResults(found);
+      const { results, streetOnly } = await searchAddress(address.trim());
+      if (results.length === 0) {
+        setError(
+          'Dit adres is niet gevonden. Vul een straat en een plaats in. Nieuwbouw? Tik op “Ik ben hier nu” als je op de klus staat.',
+        );
+      } else setFound({ results, streetOnly, thenSave });
     } catch {
-      setError('Adres zoeken lukt nu niet. Controleer je internetverbinding.');
+      setError('Adres zoeken lukt nu niet. Heb je internet?');
     } finally {
       setBusy(null);
     }
   }
 
   function pick(result: AddressResult) {
-    setCoords({ lat: result.lat, lng: result.lng });
-    setResults(null);
+    const thenSave = found?.thenSave;
+    const next = { lat: result.lat, lng: result.lng, label: result.label };
+    // Without a house number on the map, what he typed is the better address for the timesheet.
+    const text = found?.streetOnly ? address : result.label;
+    setSpot(next);
+    setAddress(text);
+    setSpotAddress(text);
+    setFound(null);
+    if (thenSave) void store(next, text);
   }
 
   async function useGps() {
     setBusy('gps');
     setError('');
+    setFound(null);
     try {
       const position = await currentPosition();
-      setCoords({ lat: position.lat, lng: position.lng });
+      setSpot({ lat: position.lat, lng: position.lng, label: 'de plek waar je nu staat' });
+      setSpotAddress(address.trim() ? address : null);
+      setAskMoved(false);
     } catch {
-      setError('Je plek kon niet worden bepaald. Zet locatie aan en geef de app toestemming.');
+      setError('Je plek is niet gevonden. Zet Locatie aan op je telefoon en geef Uurwerk toestemming.');
     } finally {
       setBusy(null);
     }
   }
 
-  async function save() {
+  function save() {
     // The werknummer may stay empty until it is known; only a filled-in number has to be unique.
     const number = werknummer.trim();
     const taken =
-      number !== '' &&
-      locations.some((l) => l.id !== existing?.id && l.werknummer.trim().toLowerCase() === number.toLowerCase());
-    if (taken) return setError(`Werknummer ${number} bestaat al.`);
-    if (!coords) return setError('Zoek het adres op of tik op “Ik ben hier nu”, zodat de app de plek kent.');
-    const locationId = existing?.id ?? crypto.randomUUID();
-    if (!existing && previous?.name === 'locations') justAdded = locationId;
-    await saveLocation({
-      id: locationId,
-      werknummer: number,
-      name: name.trim(),
-      address: address.trim(),
-      lat: coords.lat,
-      lng: coords.lng,
-      radius: Math.min(5000, Math.max(25, Math.round(Number(radius) || DEFAULT_RADIUS))),
-      archived: existing?.archived ?? false,
-      regie,
+      number !== '' && locations.find((l) => l.id !== existing?.id && l.werknummer.trim().toLowerCase() === number.toLowerCase());
+    if (taken) return setError(`Werknummer ${number} is al van ${taken.name.trim() || taken.address.trim() || 'een andere klus'}.`);
+    if (!spot) {
+      if (address.trim() !== '') return void search(true);
+      return setError('Vul het adres in, of tik op “Ik ben hier nu” als je op de klus staat.');
+    }
+    if (moved) return setAskMoved(true);
+    void store(spot, address);
+  }
+
+  async function store(at: Spot, text: string) {
+    const jobId = existing?.id ?? crypto.randomUUID();
+    if (!existing && previous?.name === 'locations') justAdded = jobId;
+    setGuard(null);
+    await saveLocation(
+      {
+        ...existing,
+        id: jobId,
+        werknummer: werknummer.trim(),
+        name: name.trim(),
+        address: text.trim(),
+        lat: at.lat,
+        lng: at.lng,
+        radius: Math.min(5000, Math.max(25, Math.round(Number(radius) || DEFAULT_RADIUS))),
+        archived: existing?.archived ?? false,
+        regie,
+      },
+      weekId,
+    );
+    if (weekId && date) {
+      // Added from a day: that is where he worked, so the day gets it too.
+      await updateWeek(weekId, (week) => {
+        const day = week.days[date] ?? { date, entries: [], manual: true };
+        if (day.entries.some((e) => e.locationId === jobId)) return week;
+        const left = settings.normHours - dayTotal(day) - dayOff(day);
+        const entry = { locationId: jobId, hours: left > 0 ? left : 1, measuredMinutes: 0 };
+        return { ...week, days: { ...week.days, [date]: { ...day, manual: true, entries: [...day.entries, entry] } } };
+      });
+    }
+    back();
+  }
+
+  const unused =
+    existing && !Object.values(weeks).some((w) => usedJobs(w).has(existing.id) || w.tools.some((u) => u.locationId === existing.id));
+
+  async function remove() {
+    if (!existing) return;
+    const ok = await ask({
+      title: 'Deze klus verwijderen?',
+      text: 'Er staan nergens uren of materialen op deze klus.',
+      yes: 'Ja, verwijder',
+      no: 'Nee, bewaar hem',
+      danger: true,
     });
+    if (!ok) return;
+    setGuard(null);
+    await deleteLocation(existing.id);
+    showToast('Klus verwijderd.', () => void saveLocation(existing));
     back();
   }
 
   return (
     <Page
-      title={existing ? 'Locatie wijzigen' : 'Nieuwe locatie'}
-      footer={<Button onClick={save}>Opslaan</Button>}
+      title={existing ? 'Klus wijzigen' : 'Nieuwe klus'}
+      footer={
+        <Button onClick={save} disabled={busy !== null}>
+          Opslaan
+        </Button>
+      }
     >
       <ErrorNotice error={error} />
       <Card className="space-y-4">
@@ -191,201 +281,120 @@ export function LocationForm({
           label="Werknummer"
           value={werknummer}
           onChange={(e) => setWerknummer(e.target.value)}
+          autoComplete="off"
           hint="Nog niet bekend? Laat het leeg en vul het later in."
         />
-        <Field label="Naam" value={name} onChange={(e) => setName(e.target.value)} hint="Bijvoorbeeld: Verbouwing fam. Jansen" />
-        <Checkbox label="Altijd regie" checked={regie} onChange={setRegie} />
+        <Field
+          label="Naam"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          autoComplete="off"
+          hint="Bijvoorbeeld: Verbouwing fam. Jansen"
+        />
         <Field
           label="Adres"
           value={address}
-          onChange={(e) => setAddress(e.target.value)}
+          onChange={(e) => {
+            setAddress(e.target.value);
+            setAskMoved(false);
+            setFound(null);
+          }}
+          placeholder="Straat, huisnummer en plaats"
           hint="Dit adres komt op de urenstaat."
           autoComplete="off"
         />
-        <div className="grid grid-cols-2 gap-3">
-          <Button variant="secondary" onClick={search} disabled={busy !== null}>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-3">
+          <Button variant="secondary" size="md" onClick={() => search()} disabled={busy !== null}>
             {busy === 'search' ? 'Zoeken…' : 'Zoek adres'}
           </Button>
-          <Button variant="secondary" onClick={useGps} disabled={busy !== null}>
-            {busy === 'gps' ? 'Bezig…' : 'Ik ben hier nu'}
+          <Button variant="secondary" size="md" onClick={useGps} disabled={busy !== null}>
+            {busy === 'gps' ? 'Even wachten…' : 'Ik ben hier nu'}
           </Button>
         </div>
-        {results && (
-          <div className="space-y-2">
-            <p className="font-semibold">Welk adres bedoel je?</p>
-            {results.map((result) => (
-              <button
-                key={`${result.lat},${result.lng}`}
-                type="button"
-                onClick={() => pick(result)}
-                className="min-h-14 w-full rounded-xl border-2 border-gray-300 p-3 text-left text-base active:bg-gray-100"
-              >
-                {result.label}
-              </button>
-            ))}
-          </div>
+
+        {found && (
+          <Notice kind="info" reveal>
+            <p className="font-semibold">
+              {found.streetOnly
+                ? 'Dit huisnummer staat niet op de kaart, de straat wel. Is het deze straat?'
+                : found.results.length === 1
+                  ? 'Is dit het goede adres?'
+                  : 'Welk adres bedoel je?'}
+            </p>
+            <div className="mt-2 space-y-2">
+              {found.results.map((result) => (
+                <Button key={`${result.lat},${result.lng}`} variant="secondary" size="md" className="text-left" onClick={() => pick(result)}>
+                  {result.label}
+                </Button>
+              ))}
+              <Button variant="ghost" size="md" onClick={() => setFound(null)}>
+                Nee, ik pas het adres aan
+              </Button>
+            </div>
+          </Notice>
         )}
-        {coords ? (
-          <Notice kind="ok">
-            Plek ingesteld ({coords.lat.toFixed(5)}, {coords.lng.toFixed(5)})
+
+        {askMoved && moved ? (
+          <Notice kind="warning" reveal>
+            <p>
+              <b>Je hebt het adres veranderd.</b> Uurwerk zoekt je nu nog bij: {spot?.label}.
+            </p>
+            <div className="mt-3 space-y-2">
+              <Button variant="secondary" size="md" onClick={() => search(true)}>
+                Het is een andere plek: zoek op
+              </Button>
+              <Button variant="secondary" size="md" onClick={() => spot && store(spot, address)}>
+                Het is dezelfde plek: opslaan
+              </Button>
+            </div>
           </Notice>
         ) : (
-          <Notice kind="warning">Nog geen plek ingesteld.</Notice>
+          spot &&
+          !moved &&
+          !found && (
+            <Notice kind="ok">
+              ✓ Uurwerk zoekt je bij: <b>{spot.label}</b>.{' '}
+              <a
+                href={mapUrl(spot.lat, spot.lng)}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-block min-h-8 py-1 font-semibold underline underline-offset-4"
+              >
+                Bekijk op de kaart
+              </a>
+            </Notice>
+          )
         )}
+        <Checkbox
+          label="Altijd regie"
+          hint="Alle tijd op deze klus telt, ook buiten je werktijd."
+          checked={regie}
+          onChange={setRegie}
+        />
+      </Card>
+
+      <Fold title="Meer instellingen">
         <Field
-          label="Straal (meter)"
+          label="Hoe dichtbij telt mee? (meter)"
           type="number"
           inputMode="numeric"
           min={25}
           step={25}
           value={radius}
-          onChange={(e) => setRadius(e.target.valueAsNumber)}
-          hint="Hoe dicht je bij het adres moet zijn om mee te tellen."
+          onChange={(e) => setRadius(e.target.value)}
+          hint="Groot terrein, of parkeer je verderop? Maak dit dan groter. Normaal is 150."
         />
-      </Card>
-    </Page>
-  );
-}
-
-/** How many materials the list shows at once. With more, the search box narrows it down. */
-const LIST_LIMIT = 50;
-
-export function ToolsScreen() {
-  const { tools, saveTool, deleteTool } = useStore();
-  const [query, setQuery] = useState('');
-  const [editing, setEditing] = useState<string | null>(null);
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [barcode, setBarcode] = useState('');
-  const [scanning, setScanning] = useState(false);
-  const [error, setError] = useError();
-  // A code typed in the search box finds its material too.
-  const found = useMemo(() => {
-    const byName = searchByName(tools, query);
-    const key = barcodeKey(query);
-    if (key.length < 3) return byName;
-    const byCode = tools.filter((t) => t.barcode && barcodeKey(t.barcode).includes(key) && !byName.includes(t));
-    return [...byName, ...byCode];
-  }, [tools, query]);
-  const shown = found.slice(0, LIST_LIMIT);
-
-  function start(id: string | null) {
-    const tool = tools.find((t) => t.id === id);
-    setEditing(id ?? 'new');
-    // A new material starts with what was typed in the search box, unless that is already in the list.
-    setName(tool?.name ?? (findByName(tools, query) ? '' : query.trim()));
-    setDescription(tool?.description ?? '');
-    setBarcode(tool?.barcode ?? '');
-    setError('');
-  }
-
-  function onScan(code: string) {
-    setScanning(false);
-    setError('');
-    if (editing) return setBarcode(code);
-    // Scanned from the list: open the material with this code, or start a new one for it.
-    const match = matchBarcode(tools, code);
-    if (match.kind === 'own') return start(match.tool.id);
-    setEditing('new');
-    setName(match.kind === 'catalog' && !findByName(tools, match.item.name) ? match.item.name : '');
-    setDescription('');
-    setBarcode(code);
-  }
-
-  async function save() {
-    const trimmed = name.trim();
-    if (trimmed === '') return;
-    const id = editing && editing !== 'new' ? editing : crypto.randomUUID();
-    const same = findByName(tools, trimmed);
-    if (same && same.id !== id) return setError(`“${same.name}” staat al in je lijst.`);
-    const code = cleanBarcode(barcode);
-    const sameCode = findByBarcode(tools, code);
-    if (sameCode && sameCode.id !== id) return setError(`Deze barcode hoort al bij “${sameCode.name}”.`);
-    await saveTool({ id, name: trimmed, description: description.trim(), ...(code ? { barcode: code } : {}) });
-    setEditing(null);
-  }
-
-  return (
-    <Page
-      title="Materialen"
-      footer={
-        editing ? undefined : (
-          <div className="grid grid-cols-2 gap-3">
-            <Button variant="secondary" onClick={() => setScanning(true)}>
-              Scan barcode
+        {existing &&
+          (unused ? (
+            <Button variant="danger" onClick={remove}>
+              Verwijder deze klus
             </Button>
-            <Button onClick={() => start(null)}>+ Nieuw</Button>
-          </div>
-        )
-      }
-    >
-      {editing && (
-        // Keyed, so switching to another material focuses (and scrolls to) the name field again.
-        <Card key={editing} className="space-y-4">
-          <ErrorNotice error={error} />
-          <Field label="Naam" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-          <Field label="Omschrijving (hoeft niet)" value={description} onChange={(e) => setDescription(e.target.value)} />
-          <Field
-            label="Barcode (hoeft niet)"
-            value={barcode}
-            onChange={(e) => setBarcode(e.target.value)}
-            autoComplete="off"
-          />
-          <Button variant="secondary" onClick={() => setScanning(true)}>
-            Scan barcode
-          </Button>
-          <div className="grid grid-cols-2 gap-3">
-            <Button variant="secondary" onClick={() => setEditing(null)}>
-              Annuleer
-            </Button>
-            <Button onClick={save} disabled={name.trim() === ''}>
-              Opslaan
-            </Button>
-          </div>
-        </Card>
-      )}
-      {(tools.length > 10 || query !== '') && (
-        <Field
-          label="Zoek materiaal"
-          placeholder="Typ een deel van de naam of barcode…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          autoComplete="off"
-          type="search"
-        />
-      )}
-      {tools.length > 0 && found.length === 0 && (
-        <p className="text-gray-600">Geen materiaal gevonden met “{query.trim()}”.</p>
-      )}
-      {tools.length === 0 && !editing && <p className="text-gray-600">Nog geen materialen in je lijst.</p>}
-      {shown.map((tool) => (
-        <Card key={tool.id} className="space-y-3">
-          <div>
-            <p className="text-lg font-bold">{tool.name}</p>
-            {tool.description && <p className="text-base text-gray-700">{tool.description}</p>}
-            {tool.barcode && <p className="text-sm text-gray-600">Barcode {tool.barcode}</p>}
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Button variant="secondary" onClick={() => start(tool.id)}>
-              Wijzig
-            </Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                if (window.confirm(`“${tool.name}” uit je lijst halen?`)) void deleteTool(tool.id);
-              }}
-            >
-              Verwijder
-            </Button>
-          </div>
-        </Card>
-      ))}
-      {found.length > shown.length && (
-        <p className="text-center text-base text-gray-600">
-          Nog {found.length - shown.length} meer. Typ in het zoekvak om ze te vinden.
-        </p>
-      )}
-      {scanning && <BarcodeScanner onScan={onScan} onClose={() => setScanning(false)} />}
+          ) : (
+            <p className="text-base text-gray-700">
+              Deze klus staat in je weken en kan daarom niet weg. Is hij af? Tik dan in de lijst op “Klus is klaar”.
+            </p>
+          ))}
+      </Fold>
     </Page>
   );
 }
