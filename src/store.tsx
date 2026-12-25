@@ -16,7 +16,9 @@ import {
 export type Screen =
   | { name: 'home' }
   | { name: 'pick-week' }
-  | { name: 'week'; weekId: string; step: 2 | 3 | 4 | 5 }
+  /** date: materials for one day, opened from that day. */
+  | { name: 'week'; weekId: string; step: 2 | 3 | 4 | 5; date?: string }
+  | { name: 'day'; date: string }
   | { name: 'locations' }
   | {
       name: 'location';

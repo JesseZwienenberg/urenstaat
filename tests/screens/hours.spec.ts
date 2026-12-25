@@ -17,7 +17,7 @@ test('finishing a job keeps its hours in saved weeks', async ({ app, page }) => 
   await app.tap('Klus is klaar');
   await app.sees(/De uren blijven bewaard/);
   await page.goBack();
-  await app.tap(/^Week 47 16 t\/m 22 november/);
+  await app.openHours();
   await app.title('Controleer je uren');
   await app.sees('Totaal: 40 uur');
   expect(hoursOf(await app.week('2026-W47'))).toEqual(WEEK_47);
@@ -41,7 +41,7 @@ test('changing the hours per workday leaves the week alone, and offers to work i
   await app.sees(/Instellingen opgeslagen/);
   await expect(page.getByLabel('Van')).toHaveValue('06:30');
   await page.goBack();
-  await app.tap(/^Week 47 16 t\/m 22 november/);
+  await app.openHours();
   await app.sees('Totaal: 40 uur');
   await app.sees(/De uren hieronder zijn gelijk gebleven/);
   await app.tap('Reken de uren opnieuw uit');
@@ -63,7 +63,7 @@ test('a material taken off the list stays on the timesheet', async ({ app, page 
   await app.tap('Verwijder');
   await expect(page.getByText('Houtlijm', { exact: true })).toHaveCount(0);
   await page.goBack();
-  await app.tap(/^Week 47 16 t\/m 22 november/);
+  await app.openHours();
   await app.tap('Verder');
   await app.tap('Verder');
   await expect(page.getByRole('cell', { name: 'Houtlijm' })).toBeVisible();

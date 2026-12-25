@@ -2,14 +2,17 @@ import { useMemo, useRef, useState } from 'react';
 import { BarcodeScanner } from '../../components/BarcodeScanner';
 import { Button, Card, Checkbox, ErrorNotice, Field, Notice, Page, selectClass, useError } from '../../components/ui';
 import { codeToLink, matchBarcode } from '../../lib/barcode';
+import { dayName, formatDayMonth } from '../../lib/format';
 import { usedJobs } from '../../lib/hours';
 import { byWerknummer, locationLabel } from '../../lib/location';
+import { sumAmounts } from '../../lib/overview';
 import { findByName, searchByName } from '../../lib/search';
 import { useGuard, useStore } from '../../store';
 import type { ToolUsage, WeekRecord, WorkLocation } from '../../types';
 
-export function MaterialsStep({ week }: { week: WeekRecord }) {
-  const { tools: all, locations, weeks, updateWeek, saveTool, go, showToast, openLayer, closeLayer } = useStore();
+/** date: opened from one day; the materials are then for the job of that day. */
+export function MaterialsStep({ week, date }: { week: WeekRecord; date?: string }) {
+  const { tools: all, locations, weeks, updateWeek, saveTool, go, back, showToast, openLayer, closeLayer } = useStore();
   const [text, setText] = useState('');
   const [suggesting, setSuggesting] = useState(false);
   const [amount, setAmount] = useState('');
@@ -72,7 +75,8 @@ export function MaterialsStep({ week }: { week: WeekRecord }) {
   const options = locations
     .filter((l) => !l.archived || usedIds.has(l.id) || onLines.has(l.id))
     .sort((a, b) => Number(usedIds.has(b.id)) - Number(usedIds.has(a.id)) || byWerknummer(a, b));
-  const only = usedIds.size === 1 ? [...usedIds][0] : options.length === 1 ? options[0].id : '';
+  const dayJobs = [...(date ? (week.days[date]?.entries ?? []) : [])].sort((a, b) => b.hours - a.hours);
+  const only = dayJobs.length > 0 ? dayJobs[0].locationId : usedIds.size === 1 ? [...usedIds][0] : options.length === 1 ? options[0].id : '';
   const chosen = locationId || only;
 
   // The last week before this one that has materials: after a holiday that is not simply last week.
@@ -113,16 +117,20 @@ export function MaterialsStep({ week }: { week: WeekRecord }) {
     }
     setError('');
     const link = codeToLink(tools, known, scanned?.code);
-    const already = known !== undefined && has(week.tools, known.id, chosen, onRegie);
+    const line = known && week.tools.find((u) => u.toolId === known.id && u.locationId === chosen && Boolean(u.regie) === onRegie);
+    const already = line !== undefined;
+    const amountText = amount.trim();
+    // The same material again, some days later: the amounts are added up on the one line.
+    const more = already && amountText !== '';
+    const total = more ? sumAmounts([line.amount ?? '', amountText]) : '';
     const name = known?.name ?? typed;
     // A name he took off the list before is the same material again.
     const id = known?.id ?? findByName(all.filter((t) => t.removed), typed)?.id ?? crypto.randomUUID();
     const onto = locationLabel(locationById.get(chosen));
-    const amountText = amount.trim();
 
     // Cleared before saving, so a second tap cannot add it twice.
     setScanned(null);
-    if (!already) {
+    if (!already || more) {
       setText('');
       setAmount('');
       setRegie(false);
@@ -135,8 +143,10 @@ export function MaterialsStep({ week }: { week: WeekRecord }) {
     else if (link.action === 'link') await saveTool({ ...known, barcode: link.code });
 
     const notes = [
-      already
-        ? `${name} staat al${onRegie ? ' op regie' : ''} bij ${onto}. Hieronder kun je de hoeveelheid veranderen.`
+      more
+        ? `✓ ${amountText} erbij. Nu ${total} ${name} bij ${onto}.`
+        : already
+        ? `${name} staat al${onRegie ? ' op regie' : ''} bij ${onto}. Vul in hoeveel erbij komt, of verander het hieronder.`
         : `✓ ${[amountText, name].filter(Boolean).join(' ')} toegevoegd bij ${onto}.`,
       already && link.action === 'link' && `De barcode is wel onthouden.`,
       link.action === 'has-other' &&
@@ -153,12 +163,20 @@ export function MaterialsStep({ week }: { week: WeekRecord }) {
             locationId: chosen,
             amount: amountText,
             ...(onRegie ? { regie: true } : {}),
-            dates: [],
+            dates: date ? [date] : [],
           },
         ],
       }));
     }
-    say(already ? 'info' : 'ok', notes.filter(Boolean).join(' '));
+    if (more) {
+      const dates = date && !line.dates.includes(date) ? [...line.dates, date].sort() : line.dates;
+      await changeLine(line.id, (u) => ({ ...u, amount: total, dates }));
+      showToast(`Nu ${total} ${name}.`, () => {
+        void changeLine(line.id, () => line);
+        setMessage(null);
+      });
+    }
+    say(already && !more ? 'info' : 'ok', notes.filter(Boolean).join(' '));
   }
 
   async function copyEarlier() {
@@ -199,11 +217,15 @@ export function MaterialsStep({ week }: { week: WeekRecord }) {
   return (
     <Page
       title="Materialen"
-      subtitle={`Stap 3 van 4 · Week ${week.isoWeek}`}
+      subtitle={date ? `${dayName(date)} ${formatDayMonth(date)}` : `Stap 3 van 4 · Week ${week.isoWeek}`}
       footer={
+        date ? (
+          <Button onClick={back}>Klaar</Button>
+        ) : (
         <Button onClick={() => go({ name: 'week', weekId: week.id, step: 5 })}>
           {usages.length === 0 && !half ? 'Verder zonder materialen' : 'Verder'}
         </Button>
+        )
       }
     >
       {/* The form is always on top and framed in green; what was added is a plain list below it. */}
@@ -302,7 +324,7 @@ export function MaterialsStep({ week }: { week: WeekRecord }) {
         )}
       </Card>
 
-      {earlier && options.length > 0 && (
+      {earlier && !date && options.length > 0 && (
         <Button variant="secondary" onClick={copyEarlier}>
           Neem materialen over van week {earlier.isoWeek}
         </Button>
@@ -310,7 +332,7 @@ export function MaterialsStep({ week }: { week: WeekRecord }) {
 
       {usages.length > 0 && (
         <>
-          <h2 className="pt-2 text-xl font-bold">Dit staat erbij ({usages.length})</h2>
+          <h2 className="pt-2 text-xl font-bold">Dit staat erbij{date && ' deze week'} ({usages.length})</h2>
           <ul className="divide-y divide-gray-200 rounded-xl bg-white shadow-sm">
             {usages.map((usage) => {
               const name = toolById.get(usage.toolId)?.name ?? '';

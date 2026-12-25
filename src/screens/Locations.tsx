@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, Card, Checkbox, ErrorNotice, Field, Fold, Notice, Page, useError } from '../components/ui';
 import { currentPosition, mapUrl, searchAddress, type AddressResult } from '../lib/device';
-import { dayOff, dayTotal, usedJobs } from '../lib/hours';
+import { addJob, usedJobs } from '../lib/hours';
 import { byWerknummer, locationLabel } from '../lib/location';
 import { todayKey } from '../lib/tz';
 import { useGuard, useStore } from '../store';
@@ -239,9 +239,10 @@ export function LocationForm({
       await updateWeek(weekId, (week) => {
         const day = week.days[date] ?? { date, entries: [], manual: true };
         if (day.entries.some((e) => e.locationId === jobId)) return week;
-        const left = settings.normHours - dayTotal(day) - dayOff(day);
-        const entry = { locationId: jobId, hours: left > 0 ? left : 1, measuredMinutes: 0 };
-        return { ...week, days: { ...week.days, [date]: { ...day, manual: true, entries: [...day.entries, entry] } } };
+        const regieJobs = new Set(locations.filter((l) => l.regie).map((l) => l.id));
+        if (regie) regieJobs.add(jobId);
+        const { entries } = addJob(day, jobId, settings.normHours, regieJobs);
+        return { ...week, days: { ...week.days, [date]: { ...day, manual: true, entries } } };
       });
     }
     back();

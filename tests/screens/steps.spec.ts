@@ -33,10 +33,9 @@ test('the first time: name, job, week, share', async ({ app, page, context }) =>
   await app.tap(/Deel urenstaat/);
   await app.sees('Gedeeld. Klaar is Kees.');
   await app.tap('Klaar');
-  await app.sees('✓ Gedeeld op 21 november');
-  await app.sees(/Je bent bij/);
+  await app.sees('Je bent bij. Week 47 is gedeeld op 21 november.');
   // A shared week opens at the timesheet, and says so when something changes afterwards.
-  await app.tap(/^Week 47 16 t\/m 22 november/);
+  await app.tap('Bekijk week 47');
   await app.title('Deel je urenstaat');
   await page.getByLabel(/Opmerking/).fill('Vrijdag eerder weg');
   await app.sees('Je hebt iets veranderd');
@@ -117,15 +116,15 @@ test('looking at a week leaves nothing behind, and a week can be deleted and put
   await app.tap('Verder');
   await app.tap('Zelf invullen');
   for (let i = 0; i < 3; i++) await page.goBack();
-  await expect(page.getByText('Jouw weken')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'maandag, 8 uur' })).toHaveCount(0);
   await app.fillWeek();
   await page.getByText('Meer', { exact: true }).click();
   await app.tap('Verwijder deze week');
   await app.tap('Ja, verwijder deze week');
   await app.title('Uurwerk');
-  await expect(page.getByText('Jouw weken')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'maandag, 8 uur' })).toHaveCount(0);
   await app.tap('Zet terug');
-  await app.sees('Jouw weken');
+  await expect(page.getByRole('button', { name: 'maandag, 8 uur' })).toBeVisible();
 });
 
 test('an hour line that was removed by accident can be put back', async ({ app }) => {
