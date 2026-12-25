@@ -26,6 +26,14 @@ function db(): Promise<IDBPDatabase> {
       }
       if (oldVersion < 2) database.createObjectStore('places', { keyPath: 'id' });
     },
+    // Android can close the database behind the app's back: open it again next time.
+    terminated() {
+      dbPromise = null;
+    },
+  });
+  // A failed attempt is not kept, so "Probeer opnieuw" really tries again.
+  dbPromise.catch(() => {
+    dbPromise = null;
   });
   return dbPromise;
 }
@@ -55,6 +63,9 @@ export async function putSettings(settings: Settings) {
 }
 export async function putLocation(location: WorkLocation) {
   await (await db()).put('locations', location);
+}
+export async function removeLocation(id: string) {
+  await (await db()).delete('locations', id);
 }
 export async function putPlace(place: MarkedPlace) {
   await (await db()).put('places', place);
@@ -98,7 +109,7 @@ export function parseBackup(text: string): AllData {
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error('Dit bestand kan niet worden gelezen. Kies een back-up van deze app.');
+    throw new Error('Dit bestand kan niet worden gelezen. Kies een back-up van Uurwerk.');
   }
   const backup = parsed as Partial<BackupFile> | null;
   if (
@@ -108,7 +119,7 @@ export function parseBackup(text: string): AllData {
     !Array.isArray(backup.tools) ||
     !Array.isArray(backup.weeks)
   ) {
-    throw new Error('Dit is geen back-up van deze app.');
+    throw new Error('Dit is geen back-up van Uurwerk.');
   }
   return {
     settings: { ...DEFAULT_SETTINGS, ...(backup.settings ?? {}) },

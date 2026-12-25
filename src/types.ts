@@ -7,9 +7,12 @@ export interface Settings {
   normHours: number;
   /** Stays shorter than this are ignored. */
   minStayMinutes: number;
-  /** Only time between these hours (Amsterdam clock) counts as work. */
+  /** Only time between these hours (Amsterdam clock) counts as work. 6.5 is 06:30. */
   workStartHour: number;
   workEndHour: number;
+  /** When the last backup was made, and when he tapped "Later" on the reminder (epoch ms). */
+  lastBackupAt?: number;
+  backupSnoozedAt?: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -30,7 +33,10 @@ export interface WorkLocation {
   lat: number;
   lng: number;
   radius: number;
+  /** Finished ("Klus is klaar"): no longer offered, but saved weeks keep its hours. */
   archived: boolean;
+  /** The day it was finished (yyyy-MM-dd). Stays up to and including that day still count for it. */
+  archivedOn?: string;
   /**
    * Always "regie": the client pays per hour. Hours are the measured time rounded up to a
    * half hour, also outside working hours. Missing in data saved before regie existed.
@@ -62,6 +68,8 @@ export interface Tool {
   description: string;
   /** The code on the sticker, for scanning. Missing when the material has none (yet). */
   barcode?: string;
+  /** Taken off his list, but still used in a saved week. Never offered, only shown in those weeks. */
+  removed?: boolean;
 }
 
 /** A stay at one place, taken from the Timeline export. Times are epoch milliseconds. */
@@ -99,8 +107,12 @@ export interface DayRecord {
   /** yyyy-MM-dd in Europe/Amsterdam. */
   date: string;
   entries: HourEntry[];
-  /** True once he changed the day by hand; a new import then leaves it alone. */
+  /** True once he changed or confirmed the day by hand; a new import then leaves it alone. */
   manual: boolean;
+  /** Hours off (vrij). Not work: counted apart from the hours in `entries`. */
+  offHours?: number;
+  /** A weekend day he said he did not work on: not shown, and not suggested again. */
+  skipped?: boolean;
 }
 
 export interface ToolUsage {
@@ -128,6 +140,13 @@ export interface WeekRecord {
   tools: ToolUsage[];
   /** Free text printed at the bottom of the timesheet. Missing in data saved before notes existed. */
   note?: string;
+  /** When the timesheet was last shared or saved to the phone. */
+  sharedAt?: number;
+  sharedHow?: 'shared' | 'saved';
+  /** What was on it then (see weekSignature), to notice changes made afterwards. */
+  sharedAs?: string;
+  /** True for weeks saved since the app remembers what was shared. Without it the status is not known. */
+  tracked?: boolean;
   updatedAt: number;
 }
 

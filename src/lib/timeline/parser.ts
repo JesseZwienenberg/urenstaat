@@ -29,7 +29,7 @@ const MESSAGES: Record<TimelineErrorCode, string> = {
   'invalid-json':
     'Dit bestand kan niet worden gelezen. Kies het Tijdlijn-bestand (eindigt op .json) uit je map Downloads.',
   'unknown-format':
-    'Dit lijkt geen Tijdlijn-export te zijn. Exporteer je Tijdlijn opnieuw en kies dat bestand.',
+    'Dit is niet het goede bestand. Haal het Tijdlijn-bestand opnieuw uit je telefoon en kies dat.',
   'no-visits':
     'Er staan geen bezochte plekken in dit bestand. Controleer of Tijdlijn aan staat op je telefoon.',
 };
@@ -92,10 +92,13 @@ function parseRange(start: unknown, end: unknown): { startMs: number; endMs: num
   return { startMs, endMs };
 }
 
+/** The name given to a stay at what the Timeline itself calls his home. */
+export const HOME_NAME = 'Thuis';
+
 /** What Google calls the place type, in Dutch, where that is useful as a name. */
 const SEMANTIC_NAMES: Record<string, string> = {
-  HOME: 'Thuis',
-  INFERRED_HOME: 'Thuis',
+  HOME: HOME_NAME,
+  INFERRED_HOME: HOME_NAME,
   WORK: 'Werk',
   INFERRED_WORK: 'Werk',
 };
