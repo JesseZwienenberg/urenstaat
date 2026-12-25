@@ -221,6 +221,43 @@ function splitHours(minutesByLocation: Record<string, number>, hours: number): H
   }));
 }
 
+/** New hours for a line; the regie part never exceeds them. */
+export function withHours(entry: HourEntry, hours: number): HourEntry {
+  return entry.regieHours ? { ...entry, hours, regieHours: Math.min(entry.regieHours, hours) } : { ...entry, hours };
+}
+
+/**
+ * Adds a job to a day by hand. It gets what is left of the workday. When the day is full
+ * already, the longest job gives it half its hours: the day stays as long as it was.
+ * Not on a day with a regie job, where the hours are what was really worked.
+ */
+export function addJob(
+  day: DayRecord,
+  locationId: string,
+  normHours: number,
+  regie: ReadonlySet<string>,
+): { entries: HourEntry[]; split: boolean } {
+  const left = normHours - dayTotal(day) - dayOff(day);
+  const longest = day.entries.reduce<HourEntry | null>((best, e) => (!best || e.hours > best.hours ? e : best), null);
+  const isRegie = regie.has(locationId) || day.entries.some((e) => regie.has(e.locationId));
+  if (left > 0 || !longest || longest.hours < 2 * HOUR_STEP || isRegie) {
+    return { entries: [...day.entries, { locationId, hours: left > 0 ? left : 1, measuredMinutes: 0 }], split: false };
+  }
+  const half = Math.floor(longest.hours / 2 / HOUR_STEP) * HOUR_STEP;
+  return {
+    entries: [
+      ...day.entries.map((e) => (e === longest ? withHours(e, e.hours - half) : e)),
+      { locationId, hours: half, measuredMinutes: 0 },
+    ],
+    split: true,
+  };
+}
+
+/** The jobs of a day, to compare what he filled in with what the Timeline says. */
+export function jobsKey(entries: HourEntry[]): string {
+  return entries.map((e) => e.locationId).sort().join();
+}
+
 /** Hours worked on a day. Hours off are not in it (see dayOff). */
 export function dayTotal(day: DayRecord | undefined): number {
   return day ? day.entries.reduce((sum, e) => sum + e.hours, 0) : 0;
@@ -311,6 +348,28 @@ export function applyChange(week: WeekRecord, before: MatchData, after: MatchDat
       : { date, manual: false, entries: is.proposed[date] };
   }
   return changed ? { ...week, days } : week;
+}
+
+/** What the Timeline says per workday, also for days he filled in himself. Changes nothing. */
+export function proposalsFor(week: WeekRecord, data: MatchData, settings: Settings): Record<string, HourEntry[]> {
+  return week.importedAt === null ? {} : workOut(week, data, settings).proposed;
+}
+
+/**
+ * After an import: marks days he filled in himself for which the Timeline has other jobs, so he
+ * can check them. His own hours stay. A day he settled for the same Timeline jobs is left alone.
+ */
+export function markDifferences(week: WeekRecord, data: MatchData, settings: Settings): WeekRecord {
+  const proposed = proposalsFor(week, data, settings);
+  const days = { ...week.days };
+  for (const [date, entries] of Object.entries(proposed)) {
+    const day = days[date];
+    if (!day?.manual || entries.length === 0) continue;
+    const key = jobsKey(entries);
+    const { differs: _old, ...rest } = day;
+    days[date] = key !== jobsKey(day.entries) && key !== day.settledFor ? { ...rest, differs: true } : rest;
+  }
+  return { ...week, days };
 }
 
 /** Whether working the week out again now would give other hours than are saved. */

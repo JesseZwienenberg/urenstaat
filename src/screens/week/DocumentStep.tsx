@@ -63,9 +63,11 @@ export function DocumentStep({ week }: { week: WeekRecord }) {
       !week.days[d].entries.some((e) => regie.has(e.locationId)) &&
       !short.some((s) => s.date === d),
   );
+  // Filled in by hand, while the Timeline has other jobs for that day.
+  const differs = workdays.filter((d) => week.days[d]?.differs);
   // Too few hours tilts the level one way, too many the other.
   const surplus = other.reduce((all, d) => all + sum(d) - settings.normHours, 0);
-  const tilt = empty.length > 0 || short.length > 0 || total + off === 0 ? -1 : other.length === 0 ? 0 : surplus > 0 ? 1 : -1;
+  const tilt = empty.length > 0 || short.length > 0 || differs.length > 0 || total + off === 0 ? -1 : other.length === 0 ? 0 : surplus > 0 ? 1 : -1;
 
   // Jobs on this week's timesheet whose werknummer is not known yet: that cell stays empty.
   const onSheet = new Set([...usedJobs(week), ...week.tools.map((u) => u.locationId)]);
@@ -193,7 +195,7 @@ export function DocumentStep({ week }: { week: WeekRecord }) {
         <Waterpas tilt={tilt} />
       </Card>
 
-      {!isEmptyWeek(week) && !finished && (empty.length > 0 || short.length > 0 || other.length > 0) && (
+      {!isEmptyWeek(week) && !finished && (empty.length > 0 || short.length > 0 || other.length > 0 || differs.length > 0) && (
         <Notice kind="warning">
           <b>Klopt dit?</b>
           <ul className="mt-1 list-disc space-y-1 pl-5">
@@ -202,6 +204,7 @@ export function DocumentStep({ week }: { week: WeekRecord }) {
                 Op {dayNames(empty)} {empty.length === 1 ? 'staat' : 'staan'} nog geen uren.
               </li>
             )}
+            {differs.length > 0 && <li>Op {dayNames(differs)} zegt je Tijdlijn iets anders dan je hebt ingevuld.</li>}
             {short.map(({ date, minutes }) => (
               <li key={date}>
                 Op {dayName(date)} staat {formatHours(dayTotal(week.days[date]))} uur, maar je was er{' '}

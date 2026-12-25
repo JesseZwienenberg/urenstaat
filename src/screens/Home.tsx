@@ -2,12 +2,23 @@ import { useState } from 'react';
 import { BackupButton } from '../components/BackupButton';
 import { Button, Card, Fold, Notice, Page } from '../components/ui';
 import { backupDue } from '../lib/backup';
-import { formatDayMonth, formatDayShort, formatHours, formatRange } from '../lib/format';
+import { dayName, formatDayMonth, formatDayShort, formatHours, formatRange, joinWords } from '../lib/format';
 import { holidayName } from '../lib/holidays';
-import { weekOff, weekTotal } from '../lib/hours';
-import { todayKey } from '../lib/tz';
+import { dayOff, dayTotal, weekOff, weekTotal } from '../lib/hours';
+import { locationLabel } from '../lib/location';
+import { addDays, isWeekend, todayKey, weekdayOf } from '../lib/tz';
+import { useToday } from '../lib/useToday';
 import { isoWeekOf, shiftWeek, weekDates, weekId, type IsoWeek } from '../lib/week';
-import { isEmptyWeek, shareStatus, weekToDo } from '../lib/week-status';
+import {
+  emptyWeekFor,
+  isEmptyWeek,
+  isFilled,
+  lastWorkday,
+  missingDays,
+  shareStatus,
+  weekOfDay,
+  weekToDo,
+} from '../lib/week-status';
 import { useStore, type Screen } from '../store';
 import type { WeekRecord } from '../types';
 
@@ -21,12 +32,21 @@ function weekScreen(id: string, week: WeekRecord | undefined, hasFile: boolean):
   return { name: 'week', weekId: id, step };
 }
 
-const shareStatusOf = (week: WeekRecord | undefined) => week && shareStatus(week).kind;
+/** Every workday has hours: only sharing is left to do. */
+const isReady = (week: WeekRecord | undefined) => !isEmptyWeek(week) && missingDays(week!).length === 0;
+
+const verb = (week: WeekRecord | undefined) => (isEmptyWeek(week) ? 'invullen' : isReady(week) ? 'delen' : 'afmaken');
+
+/** Where the button of a week leads: straight to sharing when all days are filled in. */
+function finishScreen(id: string, week: WeekRecord | undefined, hasFile: boolean): Screen {
+  if (!hasFile && isReady(week)) return { name: 'week', weekId: id, step: 5 };
+  return weekScreen(id, week, hasFile);
+}
 
 export function Home() {
   const { weeks, locations, settings, go, sharedFile, saveSettings } = useStore();
   const [backupMade, setBackupMade] = useState(false);
-  const today = todayKey();
+  const today = useToday();
   const saved = Object.values(weeks)
     .filter((w) => !isEmptyWeek(w))
     .sort((a, b) => b.id.localeCompare(a.id));
@@ -39,6 +59,31 @@ export function Home() {
   const nextId = next && weekId(next);
   const current = isoWeekOf(today);
   const currentId = weekId(current);
+  // Last week, as long as it still has to be shared. When there is nothing in it yet it only comes first for
+  // who fills in whole weeks; once this week has been started day by day, it was simply not used.
+  const lastWeek =
+    !nextId || nextId === currentId
+      ? null
+      : !isEmptyWeek(weeks[nextId])
+        ? 'first'
+        : !isEmptyWeek(weeks[currentId])
+          ? null
+          : saved.length > 0
+            ? 'first'
+            : 'after';
+  const lastWeekButton = next && nextId && (
+    <Button
+      variant={lastWeek === 'first' ? 'primary' : 'secondary'}
+      size={lastWeek === 'first' ? 'xl' : 'lg'}
+      onClick={() => go(finishScreen(nextId, weeks[nextId], Boolean(sharedFile)))}
+    >
+      Week {next.isoWeek} {verb(weeks[nextId])}
+      <span className="block text-base font-normal">{formatRange(weekDates(next))}</span>
+    </Button>
+  );
+  // This week has its own card above the list.
+  const earlier = saved.filter((w) => w.id !== currentId);
+
   // Decided once: the card stays after making the backup, to show that it worked.
   const [remind, setRemind] = useState(() => backupDue(settings, saved, Date.now()));
 
@@ -54,23 +99,10 @@ export function Home() {
         <FirstSteps hasName={hasName} hasJobs={hasJobs} />
       ) : (
         <>
-          {next && nextId ? (
-            <Button size="xl" onClick={() => go(weekScreen(nextId, weeks[nextId], Boolean(sharedFile)))}>
-              Week {next.isoWeek} {isEmptyWeek(weeks[nextId]) ? 'invullen' : 'afmaken'}
-              <span className="block text-base font-normal">{formatRange(weekDates(next))}</span>
-            </Button>
-          ) : (
-            <Notice kind="ok">
-              <b>Je bent bij.</b> Week {current.isoWeek} is klaar.
-            </Notice>
-          )}
-          {/* Last week comes first until it is shared, but it must not stand in the way of this week. */}
-          {nextId && nextId !== currentId && shareStatusOf(weeks[currentId]) !== 'shared' && (
-            <Button variant="secondary" onClick={() => go(weekScreen(currentId, weeks[currentId], Boolean(sharedFile)))}>
-              Week {current.isoWeek} {isEmptyWeek(weeks[currentId]) ? 'invullen' : 'afmaken'}
-              <span className="block text-base font-normal">{formatRange(weekDates(current))}</span>
-            </Button>
-          )}
+          {lastWeek === 'first' && lastWeekButton}
+          {!sharedFile && <TodayCard date={today} />}
+          <ThisWeek today={today} />
+          {lastWeek === 'after' && lastWeekButton}
           <Button variant="secondary" onClick={() => go({ name: 'pick-week' })}>
             Andere week kiezen
           </Button>
@@ -125,18 +157,18 @@ export function Home() {
         </Button>
       </div>
 
-      {saved.length > 0 && (
+      {earlier.length > 0 && (
         <>
-          <h2 className="pt-2 text-xl font-bold">Jouw weken</h2>
-          {saved.slice(0, RECENT_WEEKS).map((week) => (
+          <h2 className="pt-2 text-xl font-bold">Andere weken</h2>
+          {earlier.slice(0, RECENT_WEEKS).map((week) => (
             <WeekRow key={week.id} week={week} />
           ))}
-          {saved.length > RECENT_WEEKS && (
-            <Fold title={`Oudere weken (${saved.length - RECENT_WEEKS})`}>
-              {[...new Set(saved.slice(RECENT_WEEKS).map((w) => w.isoYear))].map((year) => (
+          {earlier.length > RECENT_WEEKS && (
+            <Fold title={`Oudere weken (${earlier.length - RECENT_WEEKS})`}>
+              {[...new Set(earlier.slice(RECENT_WEEKS).map((w) => w.isoYear))].map((year) => (
                 <div key={year} className="space-y-3">
                   <h3 className="text-lg font-bold">{year}</h3>
-                  {saved
+                  {earlier
                     .slice(RECENT_WEEKS)
                     .filter((w) => w.isoYear === year)
                     .map((week) => (
@@ -149,6 +181,191 @@ export function Home() {
         </>
       )}
     </Page>
+  );
+}
+
+/** The question of the day: where did he work today? One tap when it was the same as last time. */
+function TodayCard({ date }: { date: string }) {
+  const { weeks, locations, go, updateWeek, showToast } = useStore();
+  const id = weekOfDay(date);
+  const week = weeks[id];
+  const day = week?.days[date];
+  const locationById = new Map(locations.map((l) => [l.id, l]));
+  const holiday = holidayName(date);
+  const last = lastWorkday(date, weeks, locations);
+  const open = () => go({ name: 'day', date });
+  const title = `${dayName(date)} ${formatDayMonth(date)}`;
+
+  if (isFilled(day)) {
+    return (
+      <Card className="space-y-3">
+        <div>
+          <p className="text-base font-semibold text-emerald-800">✓ Vandaag is ingevuld</p>
+          <ul className="mt-1 space-y-1">
+            {day!.entries.map((e) => (
+              <li key={e.locationId} className="flex items-baseline justify-between gap-3 text-lg">
+                <span className="min-w-0 font-semibold wrap-anywhere">{locationLabel(locationById.get(e.locationId))}</span>
+                <span className="shrink-0 whitespace-nowrap">{formatHours(e.hours)} uur</span>
+              </li>
+            ))}
+            {day!.offHours && (
+              <li className="flex items-baseline justify-between gap-3 text-lg">
+                <span className="font-semibold">Vrij</span>
+                <span className="whitespace-nowrap">{formatHours(day!.offHours)} uur</span>
+              </li>
+            )}
+          </ul>
+        </div>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-3">
+          <Button variant="secondary" size="md" onClick={open}>
+            Wijzig
+          </Button>
+          {day!.entries.length > 0 && (
+            <Button variant="secondary" size="md" onClick={() => go({ name: 'week', weekId: id, step: 4, date })}>
+              + Materiaal
+            </Button>
+          )}
+        </div>
+      </Card>
+    );
+  }
+
+  // Not a workday, or the week is done: nothing to ask. The week below still has the day.
+  if (isWeekend(date) || (week && shareStatus(week).kind === 'shared')) return null;
+  if (holiday) {
+    return (
+      <Card className="space-y-3">
+        <p className="text-lg">
+          Vandaag is het <b>{holiday}</b>.
+        </p>
+        <Button variant="secondary" size="md" onClick={open}>
+          Toch gewerkt? Vul in
+        </Button>
+      </Card>
+    );
+  }
+
+  function sameAsLast() {
+    if (!last) return;
+    // Only jobs and hours: how much of it was regie differs from day to day.
+    const entries = last.entries.map((e) => ({ locationId: e.locationId, hours: e.hours, measuredMinutes: 0 }));
+    void updateWeek(id, (w) => ({ ...w, days: { ...w.days, [date]: { date, manual: true, entries } } }));
+    showToast('Vandaag is ingevuld.', () =>
+      void updateWeek(id, (w) => {
+        const { [date]: _today, ...days } = w.days;
+        return { ...w, days };
+      }),
+    );
+  }
+
+  // Someone who fills in the whole week at once has an empty week on Friday: then the week comes first.
+  const weekFirst = isEmptyWeek(week) && weekdayOf(date) === 5;
+  return (
+    <Card className="space-y-3">
+      <div>
+        <p className="text-base text-gray-600 first-letter:uppercase">{title}</p>
+        <h2 className="text-xl font-bold">Waar heb je vandaag gewerkt?</h2>
+      </div>
+      {last && (
+        <Button size="xl" onClick={sameAsLast}>
+          Net als {last.date === addDays(date, -1) ? 'gisteren' : dayName(last.date)}
+          {last.entries.map((e) => (
+            <span key={e.locationId} className="block text-base font-normal">
+              {locationLabel(locationById.get(e.locationId))}, <span className="whitespace-nowrap">{formatHours(e.hours)} uur</span>
+            </span>
+          ))}
+        </Button>
+      )}
+      <Button variant={last || weekFirst ? 'secondary' : 'primary'} onClick={open}>
+        {last ? 'Iets anders' : 'Vul vandaag in'}
+      </Button>
+    </Card>
+  );
+}
+
+/** This week at a glance: a tap on a day opens it. */
+function ThisWeek({ today }: { today: string }) {
+  const { weeks, go, sharedFile } = useStore();
+  const current = isoWeekOf(today);
+  const id = weekId(current);
+  const week = weeks[id] ?? emptyWeekFor(id);
+  const status = shareStatus(week);
+  const dates = weekDates(week).filter((d) => !isWeekend(d) || isFilled(week.days[d]) || d === today);
+  const byDay = Object.values(week.days).some((d) => d.manual && isFilled(d));
+  // Only for who fills in day by day; otherwise every day before the import would be "forgotten".
+  const forgotten = byDay && status.kind !== 'shared' ? missingDays(week, addDays(today, -1)) : [];
+  const ready = isReady(week);
+  const primary = Boolean(sharedFile) || status.kind === 'changed' || ready || isWeekend(today) || (weekdayOf(today) === 5 && isEmptyWeek(week));
+  const off = weekOff(week);
+
+  return (
+    <Card className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h2 className="text-xl font-bold">
+          Week {current.isoWeek}
+        </h2>
+        <span className="text-lg font-semibold whitespace-nowrap">
+          {formatHours(weekTotal(week))} uur{off > 0 && ` + ${formatHours(off)} vrij`}
+        </span>
+      </div>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(2.75rem,1fr))] gap-1.5">
+        {dates.map((d) => {
+          const hours = dayTotal(week.days[d]);
+          const free = !hours && dayOff(week.days[d]) > 0;
+          const missing = forgotten.includes(d);
+          const text = hours ? formatHours(hours) : free ? 'vrij' : holidayName(d) ? 'feest' : missing ? '?' : '–';
+          const spoken = hours ? `${formatHours(hours)} uur` : free ? 'vrij' : (holidayName(d) ?? 'nog leeg');
+          return (
+            <button
+              key={d}
+              type="button"
+              aria-label={`${dayName(d)}, ${spoken}`}
+              aria-current={d === today ? 'date' : undefined}
+              onClick={() => go({ name: 'day', date: d })}
+              className={`flex min-h-16 flex-col items-center justify-center rounded-lg border-2 ${
+                missing
+                  ? 'border-amber-500 bg-amber-50 text-amber-900'
+                  : hours || free
+                    ? 'border-emerald-700 bg-emerald-50 text-emerald-900'
+                    : 'border-gray-300 bg-white text-gray-700'
+              } ${d === today ? 'ring-2 ring-gray-800 ring-offset-1' : ''}`}
+            >
+              <span className="text-sm">{formatDayShort(d).slice(0, 2)}</span>
+              <span className={`font-bold ${text.length > 3 ? 'text-sm' : 'text-lg'}`}>{text}</span>
+            </button>
+          );
+        })}
+      </div>
+      {forgotten.length > 0 && (
+        <p className="text-base text-amber-900">
+          <b>{joinWords(forgotten.map(dayName)).replace(/^./, (c) => c.toUpperCase())}</b> {forgotten.length === 1 ? 'is' : 'zijn'} nog leeg. Tik
+          op de dag om hem in te vullen.
+        </p>
+      )}
+      {status.kind === 'changed' && (
+        <Notice kind="warning">Je hebt iets veranderd na het delen. Deel de week opnieuw.</Notice>
+      )}
+      {status.kind === 'shared' ? (
+        <>
+          <Notice kind="ok">
+            <b>Je bent bij.</b> Week {current.isoWeek} is {status.how === 'saved' ? 'bewaard' : 'gedeeld'} op{' '}
+            {formatDayMonth(status.date)}.
+          </Notice>
+          <Button variant="secondary" size="md" onClick={() => go({ name: 'week', weekId: id, step: 5 })}>
+            Bekijk week {current.isoWeek}
+          </Button>
+        </>
+      ) : (
+        <Button
+          variant={primary ? 'primary' : 'secondary'}
+          size={primary ? 'xl' : 'md'}
+          onClick={() => go(finishScreen(id, weeks[id], Boolean(sharedFile)))}
+        >
+          {primary || isEmptyWeek(week) ? `Week ${current.isoWeek} ${verb(weeks[id])}` : 'Bekijk de hele week'}
+          {primary && <span className="block text-base font-normal">{formatRange(weekDates(current))}</span>}
+        </Button>
+      )}
+    </Card>
   );
 }
 
@@ -189,7 +406,7 @@ function FirstSteps({ hasName, hasJobs }: { hasName: boolean; hasJobs: boolean }
   const steps: { text: string; done: boolean; open(): void }[] = [
     { text: 'Vul je naam in', done: hasName, open: () => go({ name: 'name' }) },
     { text: 'Zet je eerste klus erin', done: hasJobs, open: () => go({ name: 'location' }) },
-    { text: 'Vul je eerste week in', done: false, open: () => go({ name: 'pick-week' }) },
+    { text: 'Vul je uren in', done: false, open: () => go({ name: 'pick-week' }) },
   ];
   const current = steps.findIndex((s) => !s.done);
   return (

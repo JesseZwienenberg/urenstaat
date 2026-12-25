@@ -1,7 +1,8 @@
 /** What a saved week is waiting for: which week to fill in next, and whether it was shared. */
-import type { WeekRecord } from '../types';
-import { emptyWeek } from './hours';
-import { addDays, dateKeyOf, weekdayOf } from './tz';
+import type { DayRecord, WeekRecord, WorkLocation } from '../types';
+import { holidayName } from './holidays';
+import { dayOff, dayTotal, emptyWeek } from './hours';
+import { addDays, dateKeyOf, isWeekend, weekdayOf } from './tz';
 import { isoWeekOf, shiftWeek, weekDates, weekId, type IsoWeek } from './week';
 
 /** "2026-W47" → a week without anything in it. */
@@ -66,4 +67,41 @@ export function weekToDo(weeks: Record<string, WeekRecord>, today: string): IsoW
   if (isEmptyWeek(lastWeek) ? early : shareStatus(lastWeek).kind === 'open') return last;
   const status = weeks[weekId(current)] && shareStatus(weeks[weekId(current)]).kind;
   return status === 'shared' ? null : current;
+}
+
+export const isFilled = (day: DayRecord | undefined) => dayTotal(day) + dayOff(day) > 0;
+
+/** Workdays of the week without hours, up to and including `until`. Public holidays are not missing. */
+export function missingDays(week: WeekRecord, until = '9999'): string[] {
+  return weekDates(week).filter((d) => !isWeekend(d) && d <= until && !holidayName(d) && !isFilled(week.days[d]));
+}
+
+export const weekOfDay = (date: string) => weekId(isoWeekOf(date));
+
+/** How far back "Net als gisteren" looks: over a weekend with a holiday next to it. */
+const DAYS_BACK = 5;
+
+/**
+ * The last day with work before this one, to fill in this day the same way. Null when that is
+ * too long ago, or when one of its jobs is finished by now.
+ */
+export function lastWorkday(date: string, weeks: Record<string, WeekRecord>, locations: WorkLocation[]): DayRecord | null {
+  const open = new Set(locations.filter((l) => !l.archived).map((l) => l.id));
+  for (let back = 1; back <= DAYS_BACK; back++) {
+    const day = weeks[weekOfDay(addDays(date, -back))]?.days[addDays(date, -back)];
+    if (day && day.entries.length > 0) return day.entries.every((e) => open.has(e.locationId)) ? day : null;
+  }
+  return null;
+}
+
+/** When each job was last worked on, up to this day, to put the likely ones on top. */
+export function lastWorkedOn(date: string, weeks: Record<string, WeekRecord>): Map<string, string> {
+  const last = new Map<string, string>();
+  for (const week of Object.values(weeks)) {
+    for (const day of Object.values(week.days)) {
+      if (day.date >= date) continue;
+      for (const e of day.entries) if (day.date > (last.get(e.locationId) ?? '')) last.set(e.locationId, day.date);
+    }
+  }
+  return last;
 }

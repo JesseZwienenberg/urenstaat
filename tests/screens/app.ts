@@ -72,6 +72,14 @@ export class App {
     await this.title('Controleer je uren');
   }
 
+  /** From the start screen to the hours of week 47, also when it is complete and opens at sharing. */
+  async openHours() {
+    await this.tap(/^Week 47 (afmaken|delen)/);
+    await expect(this.page.locator('h1')).not.toHaveText('Uurwerk');
+    if ((await this.page.locator('h1').innerText()) === 'Deel je urenstaat') await this.tap('Uren aanpassen');
+    await this.title('Controleer je uren');
+  }
+
   week = (id: string) =>
     this.page.evaluate(async (key) => {
       const db = await new Promise<IDBDatabase>((resolve) => {

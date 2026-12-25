@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { backupDue } from '../src/lib/backup';
-import { applyChange, emptyWeek, groupUnknown, isOutdated, measuredHours, shortDayMinutes } from '../src/lib/hours';
-import { isEmptyWeek, isOpenWeek, shareStatus, weekSignature, weekToDo } from '../src/lib/week-status';
+import { addJob, applyChange, emptyWeek, groupUnknown, isOutdated, measuredHours, shortDayMinutes } from '../src/lib/hours';
+import { isEmptyWeek, isOpenWeek, lastWorkday, missingDays, shareStatus, weekSignature, weekToDo } from '../src/lib/week-status';
 import { DEFAULT_SETTINGS, type WeekRecord, type WorkLocation } from '../src/types';
 
 const week = (n: number, extra: Partial<WeekRecord> = {}): WeekRecord => ({
@@ -126,4 +126,33 @@ it('reminds him of a backup after a month, and not again for a week after "Later
   expect(backupDue({ ...DEFAULT_SETTINGS, lastBackupAt: daysAgo(29) }, weeks, now)).toBe(false);
   expect(backupDue({ ...DEFAULT_SETTINGS, lastBackupAt: daysAgo(31) }, weeks, now)).toBe(true);
   expect(backupDue({ ...DEFAULT_SETTINGS, backupSnoozedAt: daysAgo(6) }, weeks, now)).toBe(false);
+});
+
+describe('day by day', () => {
+  const day = (date: string, ...jobs: [string, number][]) => ({
+    date, manual: true, entries: jobs.map(([locationId, hours]) => ({ locationId, hours, measuredMinutes: 0 })),
+  });
+  const job = (id: string, archived = false): WorkLocation => ({
+    id, werknummer: id, name: id, address: '', lat: 0, lng: 0, radius: 150, archived,
+  });
+  const w47 = week(47, { days: { '2026-11-19': day('2026-11-19', ['A', 5], ['B', 3]) } });
+
+  it('finds the last day with work, also over the weekend, but not from long ago or for a finished job', () => {
+    expect(lastWorkday('2026-11-23', byId(w47), [job('A'), job('B')])?.date).toBe('2026-11-19');
+    expect(lastWorkday('2026-11-25', byId(w47), [job('A'), job('B')])).toBeNull();
+    expect(lastWorkday('2026-11-20', byId(w47), [job('A'), job('B', true)])).toBeNull();
+  });
+  it('knows which workdays are missing, without holidays', () => {
+    expect(missingDays(w47, '2026-11-19')).toEqual(['2026-11-16', '2026-11-17', '2026-11-18']);
+    expect(missingDays(emptyWeek(2026, 52, '2026-W52'))).toEqual(['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24']);
+  });
+  it('gives a second job half of a full day, or what is left', () => {
+    const hours = (d: Parameters<typeof addJob>[0], regie = new Set<string>()) =>
+      addJob(d, 'C', 8, regie).entries.map((e) => `${e.locationId}${e.hours}`).join();
+    expect(hours(day('x'))).toBe('C8');
+    expect(hours(day('x', ['A', 5]))).toBe('A5,C3');
+    expect(hours(day('x', ['A', 8]))).toBe('A4,C4');
+    expect(hours(day('x', ['A', 5], ['B', 3]))).toBe('A2.5,B3,C2.5');
+    expect(hours(day('x', ['A', 8]), new Set(['A']))).toBe('A8,C1'); // regie: really worked, so never cut
+  });
 });

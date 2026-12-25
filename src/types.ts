@@ -111,6 +111,10 @@ export interface DayRecord {
   manual: boolean;
   /** Hours off (vrij). Not work: counted apart from the hours in `entries`. */
   offHours?: number;
+  /** Filled in by hand, while a Timeline that came later has other jobs for it. Goes away once he answers. */
+  differs?: boolean;
+  /** The jobs the Timeline had when he last changed or confirmed the day, so it is not asked twice. */
+  settledFor?: string;
   /** A weekend day he said he did not work on: not shown, and not suggested again. */
   skipped?: boolean;
 }

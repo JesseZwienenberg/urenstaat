@@ -1,6 +1,6 @@
 /** Putting a Timeline file into weeks. */
 import type { Settings, WeekRecord } from '../types';
-import { applyProposals, measureWeek, MIN_MINUTES_FOR_HOUR, unknownVisits, usedJobs, type MatchData } from './hours';
+import { applyProposals, markDifferences, measureWeek, MIN_MINUTES_FOR_HOUR, unknownVisits, usedJobs, type MatchData } from './hours';
 import { sliceTimeline, type ParsedTimeline } from './timeline/parser';
 import { dateKeyOf } from './tz';
 import { shiftWeek, isoWeekOf, weekDates, weekId, weekRangeMs, type IsoWeek } from './week';
@@ -20,7 +20,11 @@ export function importWeek(week: WeekRecord, timeline: ParsedTimeline, data: Mat
   const { startMs, endMs } = weekRangeMs(week);
   // Keep the day before as well: Monday's first drive starts from Sunday's last stay.
   const { visits, travels } = sliceTimeline(timeline, startMs - DAY_MS, endMs);
-  const result = applyProposals({ ...week, visits, travels, importedAt: Date.now() }, data.locations, settings, data.places).week;
+  const result = markDifferences(
+    applyProposals({ ...week, visits, travels, importedAt: Date.now() }, data.locations, settings, data.places).week,
+    data,
+    settings,
+  );
   const { days } = measureWeek(visits, travels, data.locations, weekDates(week), {
     ...settings,
     places: data.places,

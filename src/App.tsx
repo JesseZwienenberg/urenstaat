@@ -7,6 +7,7 @@ import { LocationForm, Locations } from './screens/Locations';
 import { ToolsScreen } from './screens/Materials';
 import { Overview } from './screens/Overview';
 import { NameScreen, SettingsScreen } from './screens/Settings';
+import { DayScreen } from './screens/week/DayScreen';
 import { WeekFlow } from './screens/week/WeekFlow';
 import { useStore } from './store';
 
@@ -54,7 +55,9 @@ function CurrentScreen() {
     case 'pick-week':
       return <PickWeek />;
     case 'week':
-      return <WeekFlow key={`${screen.weekId}-${screen.step}`} weekId={screen.weekId} step={screen.step} />;
+      return <WeekFlow key={`${screen.weekId}-${screen.step}`} weekId={screen.weekId} step={screen.step} date={screen.date} />;
+    case 'day':
+      return <DayScreen key={screen.date} date={screen.date} />;
     case 'locations':
       return <Locations />;
     case 'location':

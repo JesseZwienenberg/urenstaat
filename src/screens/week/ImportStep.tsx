@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, ErrorNotice, Notice, Page, useError } from '../../components/ui';
-import { formatHours, joinWords } from '../../lib/format';
+import { dayName, formatHours, joinWords } from '../../lib/format';
 import { importWeek, otherWeeks, type ImportResult } from '../../lib/importing';
 import { weekTotal } from '../../lib/hours';
 import { parseTimelineText, TimelineParseError } from '../../lib/timeline/parser';
@@ -94,6 +94,19 @@ export function ImportStep({ week }: { week: WeekRecord }) {
           <b>Gelukt!</b> Je was op {result.jobDays.length} {result.jobDays.length === 1 ? 'dag' : 'dagen'} bij een klus. Er
           staat nu {formatHours(weekTotal(result.week))} uur klaar.
           Tik op Verder om het na te kijken.
+        </Notice>
+      )}
+      {result && Object.values(result.week.days).some((d) => d.differs) && (
+        <Notice kind="warning">
+          Bij{' '}
+          <b>
+            {joinWords(
+              Object.values(result.week.days)
+                .filter((d) => d.differs)
+                .map((d) => dayName(d.date)),
+            )}
+          </b>{' '}
+          zegt je Tijdlijn iets anders dan je zelf hebt ingevuld. Jouw uren zijn blijven staan. Kijk het straks even na.
         </Notice>
       )}
       {result && result.jobDays.length === 0 && (

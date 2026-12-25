@@ -6,12 +6,21 @@ Everything is stored on the phone (IndexedDB). There is no server and no account
 
 ## How it works
 
-The start screen proposes the week that is next: this week, or last week when that is not shared yet (on Monday and Tuesday also when it is not filled in). Then four steps:
+The start screen has a card for today and one for this week, and last week when that still has to be shared (on Monday and Tuesday also when it is not filled in, unless this week was started already). A week has four steps:
 
 1. **Haal je uren op** – pick the exported Timeline file, or share it into the app from Android. Importing the same file again changes nothing. When the file also has work in other recent weeks, those can be filled in with one tap. A file without work for the chosen week is not saved; the app offers the week it does belong to.
 2. **Controleer je uren** – each workday gets a proposal of 8 hours in half-hour steps, split over the jobs visited. Tap the number to pick the hours from a list. "+ Vrij" adds hours off, which are kept apart from worked hours.
 3. **Materialen** – materials per job, each with an amount in free text ("3", "12 m"). Type to search the list; a name that is not in it yet is added. "Op regie" puts "(regie)" after the address on the timesheet. "Neem materialen over" copies the lines, without amounts, from the last week that had any. "Scan barcode" reads the sticker on a material.
 4. **Deel je urenstaat** – what may have been overlooked, an optional remark, a preview, then `Urenstaat week [nr] [jaar].pdf` through the Android share sheet. Saving to the phone and copying as text are under "Op een andere manier".
+
+### Every day, or once a week
+
+The app is used in two ways, and both end with one timesheet per week.
+
+- **Every day.** The start screen asks "Waar heb je vandaag gewerkt?". "Net als gisteren" fills in the same jobs and hours with one tap (after a weekend: "Net als vrijdag"). Otherwise he picks a job, the ones he worked on last on top. The card of this week shows each day; a tap opens that day on its own, with its materials. Days he forgot get a question mark. When all workdays are filled in, the button becomes "Week … delen" and goes straight to the last step.
+- **Once a week.** The button on the card of this week starts the four steps above. Days filled in before the Timeline was imported keep their hours; where the Timeline has other jobs, the app says so and lets him choose.
+
+A second job on a full day gets half the hours of the longest one, so the day stays 8 hours. The same material again on the same job is added up on one line.
 
 ### Made for people who are not good with technology
 
@@ -95,7 +104,7 @@ Code layout:
 - `src/store.tsx` – all data and actions, navigation, questions, undo
 - `src/lib/db.ts` – IndexedDB, backup and restore
 - `src/lib/barcode.ts`, `scanner.ts`, `src/components/BarcodeScanner.tsx` – matching scanned codes, the camera, the scan screen
-- `src/screens/` – the screens (`week/` has the four steps)
+- `src/screens/` – the screens (`week/` has the four steps, the screen of one day and the card of a day that both use)
 - `tests/screens/` – the screen tests
 - `public/sw.js` – offline cache and Android share target
 - `design/` – the app icon (a clock with a folding ruler as hands) as SVG, the source of the PNGs in `public/icons/`. A new icon needs new PNG file names, or Chrome keeps showing the old one.
