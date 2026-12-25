@@ -53,7 +53,7 @@ export function Page({
   return (
     <div className="mx-auto flex min-h-dvh max-w-xl flex-col">
       {/* select-none: a long press on the title should not select it. */}
-      <header className="sticky top-0 z-10 bg-gray-800 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 text-white select-none">
+      <header className="page-header sticky top-0 z-10 bg-gray-800 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 text-white select-none">
         {showBack && (
           <button type="button" onClick={back} className="-ml-2 mb-1 min-h-11 px-2 text-base text-gray-200">
             ‹ {backLabel}
@@ -287,7 +287,7 @@ export function Notice({
     info: 'border-sky-300 bg-sky-50 text-sky-950',
   }[kind];
   return (
-    <div ref={ref} role={kind === 'error' ? 'alert' : 'status'} className={`rounded-xl border-2 p-3 text-base ${styles}`}>
+    <div ref={ref} role={kind === 'error' ? 'alert' : 'status'} className={`rounded-xl border-2 p-3 text-base wrap-anywhere ${styles}`}>
       {children}
     </div>
   );

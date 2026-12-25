@@ -263,12 +263,20 @@ test('backup: reminds, confirms, and stays quiet afterwards', async ({ app, page
   await expect(page.getByText('Tijd voor een back-up')).toHaveCount(0);
 });
 
-for (const width of [320, 360]) {
-  for (const size of [18, 26]) {
-    test(`nothing runs out of its box (${width} px wide, letters of ${size} px)`, async ({ app, page }) => {
-      await page.setViewportSize({ width, height: 740 });
+/** Small and ordinary phones, ordinary and large letters, and Chrome zoomed to 130% (that makes the page smaller). */
+const SIZES = [
+  { width: 360, height: 740, letters: 18 },
+  { width: 320, height: 740, letters: 18 },
+  { width: 360, height: 740, letters: 24 },
+  { width: 277, height: 569, letters: 18 },
+];
+for (const { width, height, letters } of SIZES) {
+  // The second font is much wider than the one on most phones.
+  for (const font of ['Roboto', 'DejaVu Sans']) {
+    test(`nothing runs out of its box (${width} x ${height}, ${letters} px ${font})`, async ({ app, page }) => {
+      await page.setViewportSize({ width, height });
       await app.open(SATURDAY, backup());
-      await page.addStyleTag({ content: `html { font-size: ${size}px !important; }` });
+      await page.addStyleTag({ content: `html { font-size: ${letters}px !important; } body { font-family: '${font}', sans-serif !important; }` });
       const check = async (where: string) =>
         expect(
           await page.evaluate(() => [
@@ -289,10 +297,11 @@ for (const width of [320, 360]) {
       await app.sees(/toegevoegd/);
       await check('materials, one added');
       await app.tap('Verder');
+      await app.title('Deel je urenstaat');
       await check('document');
-      if (width === 360 && size === 18) {
+      if (letters === 18 && width >= 320) {
         for (const table of await page.locator('table').all()) {
-          expect(await table.evaluate((t) => t.scrollWidth <= t.parentElement!.clientWidth)).toBe(true);
+          expect(await table.evaluate((t) => t.scrollWidth - t.parentElement!.clientWidth)).toBeLessThanOrEqual(0);
         }
       }
     });

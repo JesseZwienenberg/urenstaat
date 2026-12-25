@@ -3,7 +3,7 @@ import type { Table, Timesheet } from '../lib/timesheet';
 
 export function TimesheetPreview({ sheet }: { sheet: Timesheet }) {
   return (
-    <div className="space-y-4 rounded-sm bg-white p-4 text-black shadow-md" aria-label="Voorbeeld van de urenstaat">
+    <div className="space-y-4 rounded-sm bg-white p-3 text-black shadow-md" aria-label="Voorbeeld van de urenstaat">
       <div>
         <p className="text-xl font-bold">{sheet.title}</p>
         {sheet.lines.map((line) => (
@@ -14,7 +14,7 @@ export function TimesheetPreview({ sheet }: { sheet: Timesheet }) {
       </div>
       <PreviewTable table={sheet.hours} alignLast="right" noWrap={[0, 1, 3]} shortDates />
       {sheet.jobs && <PreviewTable table={sheet.jobs} alignLast="right" noWrap={[0, 2]} />}
-      <PreviewTable table={sheet.tools} noWrap={[2]} hyphenate />
+      <PreviewTable table={sheet.tools} noWrap={[2]} />
       {sheet.note.text && (
         <div>
           <p className="mb-1 text-base font-bold">{sheet.note.title}</p>
@@ -34,16 +34,13 @@ function PreviewTable({
   alignLast,
   noWrap = [],
   shortDates = false,
-  hyphenate = false,
 }: {
   table: Table;
   alignLast?: 'right';
   noWrap?: number[];
   shortDates?: boolean;
-  /** Long words may be split, for a table with four columns of text. */
-  hyphenate?: boolean;
 }) {
-  const cell = `border border-black px-1 py-0.5 align-top ${hyphenate ? 'hyphens-auto wrap-anywhere' : 'break-words'}`;
+  const cell = 'border border-black px-1 py-0.5 align-top hyphens-auto wrap-anywhere';
   const align = (index: number) =>
     `${alignLast && index === table.head.length - 1 ? 'text-right' : 'text-left'} ${noWrap.includes(index) ? 'whitespace-nowrap' : ''}`;
   return (
